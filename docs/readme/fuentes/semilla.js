@@ -281,8 +281,6 @@ function coverSvg(t) {
 export async function seed(engine, lang = 'es') {
   const t = T[lang] || T.es;
   const call = (method, route, body) => engine.handle(method, route, body || {}, {});
-  const auth = await call('GET', 'auth/status');
-  if (!auth.configured) await call('POST', 'auth/setup', { mode: 'none' });
   await call('POST', 'settings', { lang, revisionNotice: false, ...(window.__CAPTURA__ ? { theme: window.__CAPTURA__.theme } : {}) });
   const existing = await call('GET', 'projects');
   if (existing.some((p) => p.id === P)) return { pid: P, ids: ID };

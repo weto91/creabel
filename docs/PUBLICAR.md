@@ -239,4 +239,5 @@ número interno que la `0.2.0` y Play rechazaría después la definitiva.
 ## La web antigua
 
 La versión web de `Z:\creabel` (PHP y MariaDB en el NAS) queda congelada: sigue funcionando, pero
-lo nuevo se hace solo aquí. La interfaz de `app/` salió de ella el 2026-11-22.
+lo nuevo se hace solo aquí. La interfaz de `app/` salió de ella el 2026-11-22 y, desde diciembre de
+2026, ya no sabe hablar con su servidor: no se puede copiar de vuelta al NAS.
