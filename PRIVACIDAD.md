@@ -18,6 +18,8 @@ borran con ella.
 - **Sincronización**, solo si la configuras: tus proyectos van directamente a los equipos que
   emparejes (por ejemplo, tu PC y tu móvil) o al servidor WebDAV que elijas (tu NAS, Nextcloud…).
   No pasan por ningún servidor del desarrollador.
+- **Copias de seguridad automáticas**, solo si las configuras en un servidor WebDAV: las copias de
+  tus proyectos van a ese servidor, que eliges tú, y a ningún otro.
 - **«Compartir este equipo»** (en el PC), solo si lo activas: Creabel abre el puerto 47823 en tu
   red para que tus otros dispositivos se sincronicen con él. Solo responde a quien tenga el código
   de emparejamiento.
@@ -61,6 +63,8 @@ folder of files inside the app's data. If you uninstall Creabel, they are remove
 - **Sync**, only if you set it up: your projects go directly to the devices you pair (for
   example, your PC and your phone) or to the WebDAV server you choose (your NAS, Nextcloud…).
   They never go through any server of the developer.
+- **Automatic backups**, only if you set them up on a WebDAV server: the backups of your projects
+  go to that server, which you choose, and to no other.
 - **"Share this computer"** (on the PC), only if you turn it on: Creabel opens port 47823 on your
   network so your other devices can sync with it. It only answers devices that have the pairing
   code.
