@@ -572,7 +572,8 @@ export default [
         ['proje-defteri.docx', 'Tüm çalışma malzemesi tek bir belgede.'],
       ] },
       { p: 'Kitap, kartlar ve proje defteri, çalışmanızı Creabel olmadan okuyabilmeniz için vardır; geri yüklemek için yalnızca JSON ve dosyalar gerekir. [[data#trash|Çöp kutusundakiler]] ve projeye ait olmayan uygulama tercihleri (tema, dil, uyarılar) dâhil değildir.' },
-      { tip: 'Windows’ta dışa aktardıklarınız (yedekler, Word, EPUB…) İndirilenler klasörüne kaydedilir: bir bildirim dosyanın adını söyler ve onu klasöründe gösteren bir düğme sunar.' },
+      { tip: 'Windows’ta dışa aktardıklarınız (yedekler, Word, EPUB…) İndirilenler klasörüne kaydedilir: bir bildirim dosyanın adını söyler ve onu klasöründe gösteren bir düğme sunar. Android’de Creabel nereye kaydedileceğini sorar: telefona, bir karta ya da buluta.' },
+      { p: '**Ayarlar → Yedekler** bölümünde tüm projeleri bir kerede kopyalayabilir, yerini seçebilir ve **otomatik yedekleri** açabilirsiniz: ne sıklıkla, kaç tane saklanacağı ve nerede. Bir klasör (disk, USB, ağ sürücüsü ya da bulut klasörü) veya bir WebDAV sunucusu (NAS, Nextcloud…) olabilir. Creabel açıkken ve yalnızca değişenler için alınır; en son ne zaman alındığı ve bir sorun olup olmadığı da orada görünür. Açık olmayan projelerin yedekleri geri yüklemek için gereken her şeyi içerir, ancak okuma belgelerini içermez.' },
       { h: 'Bir yedeği geri yüklemek', id: 'restore' },
       { steps: [
         '“Projeleriniz” sayfasında “Yedeği içe aktar”a basın.',

@@ -8,7 +8,7 @@ import { t, tn } from './i18n.js';
 import { store } from './store.js';
 import { parseLocal, formatDate, formatDateTime } from './text.js';
 import {
-  allScenesOrdered, chapterLabel, chapterNumbers, displayName, entityHref, validIds, sceneHas, sceneLocations,
+  allScenesOrdered, chapterLabel, chapterNumbers, displayName, entityHref, sceneHas, scenePeople, sceneLocations,
   locationAncestors, parentPairs, eventsOf, eventTime, eventHosts,
 } from './model.js';
 
@@ -20,12 +20,7 @@ export function sceneStates(scene) {
   return (Array.isArray(scene.data.states) ? scene.data.states : []).filter((s) => s && store.get(s.entity));
 }
 
-/** Personajes presentes en una escena: los marcados y quien la narra. */
-export function scenePeople(scene) {
-  const ids = new Set(validIds(scene.data.characters));
-  if (scene.data.pov && store.get(scene.data.pov.characterId)) ids.add(scene.data.pov.characterId);
-  return [...ids].map((id) => store.get(id));
-}
+export { scenePeople };
 
 /** «3. La partida · Travesía»: una escena con su capítulo. */
 export function sceneRef(scene, numbers) {

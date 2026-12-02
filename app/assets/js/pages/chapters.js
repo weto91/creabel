@@ -9,7 +9,7 @@ import {
 } from '../ui.js';
 import {
   chapterKind, chaptersOrdered, chapterNumbers, chapterLabel, chapterWords, chapterStatus, scenesOf, displayName, validIds,
-  strandColor, strandSummary, sceneDuration, povLabel, readingLabel,
+  strandColor, strandSummary, sceneDuration, povLabel, readingLabel, scenePeople,
 } from '../model.js';
 
 /** Tiempo de lectura bajo las palabras de una fila (capítulo o escena). Nada si no hay texto. */
@@ -31,9 +31,7 @@ export function chapterCast(c) {
   const count = new Map();
   const strands = new Map(); // trama -> en cuántas escenas del capítulo está
   for (const s of scenesOf(c.id)) {
-    const ids = new Set(validIds(s.data.characters));
-    if (s.data.pov && store.get(s.data.pov.characterId)) ids.add(s.data.pov.characterId);
-    for (const id of ids) count.set(id, (count.get(id) || 0) + 1);
+    for (const c of scenePeople(s)) count.set(c.id, (count.get(c.id) || 0) + 1);
     for (const id of validIds(s.data.strands)) strands.set(id, (strands.get(id) || 0) + 1);
   }
   return {
@@ -252,7 +250,7 @@ export async function chapterPage({ el, pid, params, refresh }) {
         } } : null,
         { label: t('common.delete'), icon: 'trash', danger: true, onClick: async () => {
           if (!(await confirmDialog(t('scenes.confirmDelete', { name: displayName(s) }), { danger: true, confirmLabel: t('common.delete') }))) return;
-          try { await store.remove(s.id); store.logWordsSoon(); refresh(); } catch (err) { toast(errorText(err), 'error'); }
+          try { await store.remove(s.id); refresh(); } catch (err) { toast(errorText(err), 'error'); }
         } },
       ], { small: true }));
     return node;
@@ -268,7 +266,7 @@ export async function chapterPage({ el, pid, params, refresh }) {
       menuButton(() => [
         { label: t('common.delete'), icon: 'trash', danger: true, onClick: async () => {
           if (!(await confirmDialog(t('chapters.confirmDelete', { name: chapterLabel(c, numbers) }), { danger: true, confirmLabel: t('common.delete') }))) return;
-          try { await store.remove(c.id); store.logWordsSoon(); location.hash = `#/p/${pid}/chapters`; } catch (err) { toast(errorText(err), 'error'); }
+          try { await store.remove(c.id); location.hash = `#/p/${pid}/chapters`; } catch (err) { toast(errorText(err), 'error'); }
         } },
       ]),
     ],

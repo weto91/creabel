@@ -129,7 +129,7 @@ export async function projectsPage({ el, refresh }) {
     due.map(({ project, days, never }) => h('div.backup-reminder-row',
       h('span', never ? tn('backup.never', days, { name: project.name }) : tn('backup.daysSince', days, { name: project.name })),
       btn(t('backup.now'), { icon: 'download', small: true, kind: 'primary', onClick: () => busy(t('projects.exporting'), async () => { await downloadBackup(project.id); refresh(); }) }))),
-    h('p.muted', h('a', { href: '#/settings/data' }, t('backup.settingsLink')))) : null;
+    h('p.muted', h('a', { href: '#/settings/backup' }, t('backup.settingsLink')))) : null;
 
   clear(el);
   el.append(

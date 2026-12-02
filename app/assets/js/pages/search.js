@@ -5,9 +5,8 @@ import { t, tn } from '../i18n.js';
 import { store } from '../store.js';
 import { htmlToText, replaceInHtml, textStats, escapeHtml } from '../text.js';
 import { btn, pageHeader, confirmDialog, toast, errorText } from '../ui.js';
-import { allScenesOrdered, chapterNumbers, chapterLabel, displayName, entityHref, entityLabel } from '../model.js';
+import { allScenesOrdered, chapterNumbers, chapterLabel, displayName, entityHref, entityLabel, mapTexts, textsOf } from '../model.js';
 
-const SKIP_KEYS = new Set(['kind', 'key', 'mode', 'type', 'color', 'time', 'deadline', 'activeRevision', 'profileImage', 'nodes', 'traitsHidden', 'resolvedAt']);
 const TYPE_ORDER = ['scene', 'chapter', 'part', 'architecture', 'strand', 'character', 'location', 'object', 'group', 'custom', 'plan', 'note', 'term', 'reference', 'task', 'mindmap', 'event', 'secret'];
 
 // Ámbitos de búsqueda y a cuál pertenece cada tipo de elemento. Una escena reparte su
@@ -17,7 +16,7 @@ const SCOPE_OF = {
   chapter: 'structure', part: 'structure',
   character: 'characters',
   location: 'world', object: 'world', group: 'world', mindmap: 'world', event: 'world', custom: 'world', plan: 'world',
-  architecture: 'notes', strand: 'notes', note: 'notes', term: 'notes',
+  architecture: 'notes', strand: 'notes', note: 'notes', term: 'notes', secret: 'notes',
   reference: 'library',
   task: 'tasks',
 };
@@ -29,20 +28,6 @@ function loadScope() {
     if (Array.isArray(saved)) return new Set(saved.filter((s) => SCOPES.includes(s)));
   } catch (e) { /* sin almacenamiento local: se busca en todo */ }
   return new Set(SCOPES);
-}
-
-/** Recoge todos los textos escritos por el usuario dentro de un objeto de datos. */
-function collectStrings(value, out, key) {
-  if (typeof value === 'string') {
-    if (SKIP_KEYS.has(key) || !value.trim() || /^[a-z0-9]{16}$/.test(value)) return;
-    out.push(value.includes('<') ? htmlToText(value) : value);
-  } else if (Array.isArray(value)) {
-    for (const v of value) collectStrings(v, out, key);
-  } else if (value && typeof value === 'object') {
-    for (const [k, v] of Object.entries(value)) {
-      if (!SKIP_KEYS.has(k)) collectStrings(v, out, k);
-    }
-  }
 }
 
 function findAll(text, query, { caseSensitive, wholeWord }) {
@@ -68,39 +53,23 @@ function replacePlain(text, query, replacement, o) {
 }
 
 /**
- * Reemplaza dentro de un valor de datos recorriéndolo igual que collectStrings: los mismos
- * textos que entran en la búsqueda son los que se pueden cambiar (y ninguno más: ni
- * identificadores, ni colores, ni fechas). Devuelve [valorNuevo, cuántos].
+ * Reemplaza en los datos de un elemento: los mismos textos que entran en la búsqueda (textsOf) y
+ * ninguno más: ni identificadores, ni colores, ni fechas, ni los valores internos de una ficha.
+ * Devuelve [datosNuevos, cuántos].
  */
-function replaceInData(value, key, query, replacement, o) {
-  if (typeof value === 'string') {
-    if (SKIP_KEYS.has(key) || !value.trim() || /^[a-z0-9]{16}$/.test(value)) return [value, 0];
-    if (value.includes('<')) {
-      const out = replaceInHtml(value, query, replacement, o);
-      return [out.count ? out.html : value, out.count];
+function replaceInData(data, query, replacement, o) {
+  let count = 0;
+  const out = mapTexts(data, (text) => {
+    if (text.includes('<')) {
+      const r = replaceInHtml(text, query, replacement, o);
+      count += r.count;
+      return r.count ? r.html : text;
     }
-    return replacePlain(value, query, replacement, o);
-  }
-  if (Array.isArray(value)) {
-    let count = 0;
-    const out = value.map((v) => {
-      const [next, n] = replaceInData(v, key, query, replacement, o);
-      count += n;
-      return next;
-    });
-    return [count ? out : value, count];
-  }
-  if (value && typeof value === 'object') {
-    let count = 0;
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-      const [next, n] = SKIP_KEYS.has(k) ? [v, 0] : replaceInData(v, k, query, replacement, o);
-      out[k] = next;
-      count += n;
-    }
-    return [count ? out : value, count];
-  }
-  return [value, 0];
+    const [next, n] = replacePlain(text, query, replacement, o);
+    count += n;
+    return next;
+  });
+  return [count ? out : data, count];
 }
 
 function snippet(text, pos, len) {
@@ -150,7 +119,7 @@ export async function searchPage({ el, query }) {
     if (!scope.has(SCOPE_OF[e.type] || 'notes')) return parts;
     if (e.type !== 'architecture' && e.name) parts.push(e.name);
     if (e.body) parts.push(htmlToText(e.body));
-    collectStrings(e.data, parts);
+    parts.push(...textsOf(e.data));
     return parts;
   };
 
@@ -197,7 +166,7 @@ export async function searchPage({ el, query }) {
   };
 
   /**
-   * Cambios que haría el reemplazo, sin aplicarlos todavía: [{ id, patch, count }]. Actúa
+   * Cambios que haría el reemplazo, sin aplicarlos todavía: [{ id, patch | text, count }]. Actúa
    * sobre los mismos ámbitos marcados para la búsqueda: el texto de las escenas (su revisión
    * en uso), los títulos, y el nombre, la descripción y los campos de fichas, notas,
    * documentación, pendientes, eventos y mapas.
@@ -216,13 +185,8 @@ export async function searchPage({ el, query }) {
         const html = all ? all.get(e.id) || '' : '';
         const out = html ? replaceInHtml(html, q, replacement, o) : { count: 0 };
         if (out.count) {
-          const revs = store.list('revision', e.id);
-          const active = revs.find((r) => r.id === e.data.activeRevision) || revs[revs.length - 1];
-          if (active) {
-            const stats = textStats(out.html);
-            changes.push({ id: active.id, patch: { body: out.html, words: stats.words, chars: stats.chars }, count: out.count });
-            changes.push({ id: e.id, patch: { words: stats.words, chars: stats.chars }, count: 0 });
-          }
+          const live = store.liveRevision(e);
+          if (live) changes.push({ id: live.id, text: out.html, count: out.count });
         }
         continue;
       }
@@ -242,7 +206,7 @@ export async function searchPage({ el, query }) {
           if (e.type === 'architecture' || e.words) Object.assign(patch, textStats(out.html));
         }
       }
-      const [data, n] = replaceInData(e.data, undefined, q, replacement, o);
+      const [data, n] = replaceInData(e.data, q, replacement, o);
       if (n) { patch.data = data; count += n; }
       if (count) changes.push({ id: e.id, patch, count });
     }
@@ -265,9 +229,11 @@ export async function searchPage({ el, query }) {
     const where = new Set(changes.filter((c) => c.count).map((c) => c.id)).size;
     if (!(await confirmDialog(t('search.confirmReplace', { n: total, m: where, a: q, b: replaceInput.value }), { confirmLabel: t('editor.replaceAll'), danger: true }))) return;
     try {
-      for (const c of changes) store.update(c.id, c.patch);
+      for (const c of changes) {
+        if (c.text !== undefined) store.saveRevision(store.get(c.id), c.text, textStats(c.text));
+        else store.update(c.id, c.patch);
+      }
       await store.flush();
-      store.logWordsSoon();
       texts = null;
       toast(tn('search.replaced', total), 'success');
       await run();

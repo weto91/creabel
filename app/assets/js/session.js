@@ -1,5 +1,4 @@
-// Datos de la sesión actual (modo de acceso y versión del servidor).
+// Datos de esta sesión.
 export const session = {
-  mode: null, // 'password' | 'none'
-  version: '',
+  version: '', // la de la aplicación instalada («0.1.0»); vacía en el modo de prueba
 };

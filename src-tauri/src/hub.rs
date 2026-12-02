@@ -487,15 +487,21 @@ fn handle(root: &Path, token: &str, mut request: Request) {
             let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?><d:multistatus xmlns:d=\"DAV:\">");
             xml.push_str(&entry_xml(&href_of(&rel, full.is_dir()), full.is_dir()));
             if full.is_dir() {
-                if let Ok(entries) = fs::read_dir(&full) {
-                    for entry in entries.flatten() {
-                        let name = entry.file_name().to_string_lossy().to_string();
-                        if name.ends_with(".parcial") {
-                            continue;
-                        }
-                        let is_dir = entry.path().is_dir();
-                        xml.push_str(&entry_xml(&href_of(&rel.join(&name), is_dir), is_dir));
+                // Si no se puede leer, es un error: una lista vacía querría decir que no hay nada.
+                let entries = match fs::read_dir(&full) {
+                    Ok(entries) => entries,
+                    Err(_) => {
+                        empty(request, 500);
+                        return;
                     }
+                };
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if name.ends_with(".parcial") {
+                        continue;
+                    }
+                    let is_dir = entry.path().is_dir();
+                    xml.push_str(&entry_xml(&href_of(&rel.join(&name), is_dir), is_dir));
                 }
             }
             xml.push_str("</d:multistatus>");

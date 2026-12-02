@@ -2,7 +2,8 @@
 // pueda leer: una tabla (Excel o CSV), un listado por elemento (Word o texto) o JSON.
 import { t } from '../i18n.js';
 import { store } from '../store.js';
-import { downloadBlob, slugify } from '../text.js';
+import { slugify } from '../text.js';
+import { saveFile } from '../savefile.js';
 import { formDialog, toast, errorText } from '../ui.js';
 import { allRelations, displayName, entityCode } from '../model.js';
 import { toDocx } from './formats.js';
@@ -75,8 +76,7 @@ export async function exportRelationsDialog(map) {
   try {
     await store.flush();
     const base = `${slugify(store.project.name)}-${slugify(map ? displayName(map) : t('mindmap.plural'))}`;
-    downloadBlob(buildRelationsFile(choice.format, maps), `${base}.${choice.format}`);
-    toast(t('export.done'), 'success');
+    await saveFile(buildRelationsFile(choice.format, maps), `${base}.${choice.format}`);
   } catch (err) {
     console.error(err);
     toast(errorText(err), 'error', 6000);

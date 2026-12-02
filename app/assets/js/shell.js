@@ -13,9 +13,7 @@ import { t } from './i18n.js';
 import { store } from './store.js';
 import { lastSceneOf } from './lastscene.js';
 import { getPrefs, savePrefs, resolvedTheme } from './prefs.js';
-import { api } from './api.js';
 import { isApp } from './platform.js';
-import { session } from './session.js';
 import { toast, errorText } from './ui.js';
 import { SETTINGS_SECTIONS, settingsSection } from './settings-sections.js';
 
@@ -96,13 +94,6 @@ async function toggleTheme(section) {
   const dark = resolvedTheme() === 'dark';
   try { await savePrefs({ theme: dark ? 'light' : 'dark' }); } catch (err) { toast(errorText(err), 'error'); }
   drawSidebar(section);
-}
-
-async function logout() {
-  await store.flush();
-  try { await api.post('auth/logout'); } catch (err) { /* se recarga igualmente */ }
-  location.hash = '#/';
-  location.reload();
 }
 
 // ---------- Menú lateral (en pantallas estrechas, se abre con «Menú») ----------
@@ -193,11 +184,10 @@ function drawSidebar(section, fromToggle) {
       h('button.foot-btn', {
         type: 'button', title: t(dark ? 'nav.lightTheme' : 'nav.darkTheme'),
         onclick: () => toggleTheme(section),
-      }, icon(dark ? 'sun' : 'moon', 17)),
-      session.mode === 'password' ? h('button.foot-btn', { type: 'button', title: t('nav.logout'), onclick: logout }, icon('logout', 17)) : null));
+      }, icon(dark ? 'sun' : 'moon', 17))));
   sidebar.append(foot);
   // El aviso de «modo de prueba» solo en el navegador: en la aplicación los datos son de verdad.
-  if (api.isMock() && !isApp) sidebar.append(h('div.mock-badge', t('nav.mock')));
+  if (!isApp) sidebar.append(h('div.mock-badge', t('nav.mock')));
   sidebar.scrollTop = scroll;
 
   drawTop(active);

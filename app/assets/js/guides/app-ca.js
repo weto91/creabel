@@ -572,7 +572,8 @@ export default [
         ['dossier-del-projecte.docx', 'Tot el material de treball en un document.'],
       ] },
       { p: 'El llibre, les fitxes i el dossier hi són per poder llegir la teva feina sense Creabel; per restaurar només calen el JSON i els fitxers. No hi entra el que és a la [[data#trash|paperera]] ni les preferències de l’aplicació (tema, llengua, avisos), que no són del projecte.' },
-      { tip: 'A Windows, el que exportes (còpies de seguretat, Word, EPUB…) es desa a la carpeta Baixades: un avís en diu el nom i porta un botó per veure-ho a la seva carpeta.' },
+      { tip: 'A Windows, el que exportes (còpies de seguretat, Word, EPUB…) es desa a la carpeta Baixades: un avís en diu el nom i porta un botó per veure-ho a la seva carpeta. A Android, Creabel pregunta on desar-ho: al telèfon, en una targeta o al núvol.' },
+      { p: 'A **Configuració → Còpies de seguretat** pots copiar tots els projectes alhora, triar on i activar les **còpies automàtiques**: cada quant, quantes se’n conserven i en quin lloc. Val una carpeta (un disc, un USB, una unitat de xarxa o la d’un núvol) o un servidor WebDAV (un NAS, Nextcloud…). Es fan amb Creabel oberta i només del que ha canviat; allà mateix es veu quan va ser l’última i si alguna cosa ha fallat. Les dels projectes que no estan oberts porten tot el que cal per restaurar-los, però no els documents de lectura.' },
       { h: 'Restaurar una còpia', id: 'restore' },
       { steps: [
         'A «Els teus projectes», prem «Importa una còpia».',

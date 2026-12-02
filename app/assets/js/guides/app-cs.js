@@ -572,7 +572,8 @@ export default [
         ['dosier-projektu.docx', 'Všechny pracovní materiály v jednom dokumentu.'],
       ] },
       { p: 'Kniha, karty a dosiér jsou tam proto, abyste mohli svou práci číst bez Creabel; k obnovení stačí JSON a soubory. Nejsou v ní položky z [[data#trash|koše]] ani předvolby aplikace (motiv, jazyk, upozornění), které k projektu nepatří.' },
-      { tip: 'Ve Windows se vše, co exportujete (zálohy, Word, EPUB…), ukládá do složky Stažené soubory: oznámení uvede název souboru a nabídne tlačítko, které ho zobrazí ve složce.' },
+      { tip: 'Ve Windows se vše, co exportujete (zálohy, Word, EPUB…), ukládá do složky Stažené soubory: oznámení uvede název souboru a nabídne tlačítko, které ho zobrazí ve složce. V Androidu se Creabel zeptá, kam soubor uložit: do telefonu, na kartu nebo do cloudu.' },
+      { p: 'V **Nastavení → Zálohy** můžete zkopírovat všechny projekty najednou, vybrat kam a zapnout **automatické zálohy**: jak často, kolik jich ponechat a kde. Může to být složka (disk, USB, síťová jednotka nebo složka v cloudu) nebo server WebDAV (NAS, Nextcloud…). Dělají se, když je Creabel otevřený, a jen u toho, co se změnilo; tam také uvidíte, kdy byla poslední a zda se něco nezdařilo. Zálohy projektů, které nejsou otevřené, obsahují vše potřebné k obnovení, ale ne dokumenty ke čtení.' },
       { h: 'Obnovení zálohy', id: 'restore' },
       { steps: [
         'V části „Vaše projekty“ stiskněte „Importovat zálohu“.',

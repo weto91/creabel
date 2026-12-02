@@ -8,11 +8,10 @@ import { t, tn } from './i18n.js';
 import { store } from './store.js';
 import { api } from './api.js';
 import { btn, addBtn, linkBtn, confirmDialog, modal, pickDialog, promptDialog, toast, errorText } from './ui.js';
-import { allScenesOrdered, chapterLabel, chapterNumbers, chaptersOrdered, displayName, entityHref, entityLabel } from './model.js';
+import { allScenesOrdered, chapterLabel, chapterNumbers, chaptersOrdered, displayName, entityHref, entityLabel, kindsFor, kindGroup } from './model.js';
 
 export const REFERENCE_KINDS = ['link', 'article', 'image', 'map', 'plan', 'document', 'excerpt'];
 const KIND_ICONS = { link: 'link', article: 'note', image: 'image', map: 'pin', plan: 'layers', document: 'folder', excerpt: 'feather' };
-const LINK_TYPES = ['character', 'location', 'object', 'group', 'term'];
 
 export const refKind = (ref) => (REFERENCE_KINDS.includes(ref.data.kind) ? ref.data.kind : 'link');
 export const refIcon = (ref) => KIND_ICONS[refKind(ref)];
@@ -59,8 +58,8 @@ export function linkTargets() {
   const items = [];
   for (const s of allScenesOrdered()) items.push({ id: s.id, label: linkLabel(s, numbers), group: t('scenes.plural') });
   for (const c of chaptersOrdered()) items.push({ id: c.id, label: chapterLabel(c, numbers), group: t('nav.chapters') });
-  for (const type of LINK_TYPES) {
-    for (const e of store.list(type)) items.push({ id: e.id, label: entityLabel(e), group: t(type + '.plural') });
+  for (const type of kindsFor('refLink')) {
+    for (const e of store.list(type)) items.push({ id: e.id, label: entityLabel(e), group: kindGroup(e) });
   }
   return items;
 }

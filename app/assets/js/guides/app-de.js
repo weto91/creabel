@@ -572,7 +572,8 @@ export default [
         ['projektdossier.docx', 'Das gesamte Arbeitsmaterial in einem Dokument.'],
       ] },
       { p: 'Buch, Karteikarten und Dossier sind dafür da, dass du deine Arbeit ohne Creabel lesen kannst; zum Wiederherstellen braucht es nur das JSON und die Dateien. Nicht enthalten sind der Inhalt des [[data#trash|Papierkorbs]] und die Einstellungen der App (Design, Sprache, Erinnerungen), die nicht zum Projekt gehören.' },
-      { tip: 'Unter Windows wird alles, was du exportierst (Sicherungen, Word, EPUB …), im Ordner „Downloads“ gespeichert: Ein Hinweis nennt den Dateinamen und hat eine Schaltfläche, um die Datei in ihrem Ordner anzuzeigen.' },
+      { tip: 'Unter Windows wird alles, was du exportierst (Sicherungen, Word, EPUB …), im Ordner „Downloads“ gespeichert: Ein Hinweis nennt den Dateinamen und hat eine Schaltfläche, um die Datei in ihrem Ordner anzuzeigen. Unter Android fragt Creabel, wo es gespeichert werden soll: auf dem Telefon, auf einer Karte oder in der Cloud.' },
+      { p: 'Unter **Einstellungen → Sicherungen** kannst du alle Projekte auf einmal sichern, den Ort wählen und **automatische Sicherungen** einschalten: wie oft, wie viele behalten werden und wo. Das kann ein Ordner sein (Festplatte, USB-Stick, Netzlaufwerk oder Cloud-Ordner) oder ein WebDAV-Server (ein NAS, Nextcloud …). Sie werden erstellt, während Creabel geöffnet ist, und nur für das, was sich geändert hat; dort steht auch, wann die letzte war und ob etwas fehlgeschlagen ist. Die Sicherungen nicht geöffneter Projekte enthalten alles zum Wiederherstellen, aber nicht die Lesedokumente.' },
       { h: 'Eine Sicherung wiederherstellen', id: 'restore' },
       { steps: [
         'Tippe unter „Deine Projekte“ auf „Sicherung importieren“.',

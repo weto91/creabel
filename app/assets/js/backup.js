@@ -17,7 +17,9 @@
 import { api } from './api.js';
 import { store } from './store.js';
 import { t, tn } from './i18n.js';
-import { uid, dataUrlToBlob, downloadBlob, slugify, today, formatTimestamp } from './text.js';
+import { uid, dataUrlToBlob, slugify, today, formatTimestamp } from './text.js';
+import { saveFile } from './savefile.js';
+import { isApp, isAndroid } from './platform.js';
 import { toast, errorText } from './ui.js';
 import { getPrefs, savePrefs } from './prefs.js';
 import { zipCompressed } from './export/zip.js';
@@ -83,11 +85,12 @@ function storedPath(img, bytes) {
 }
 /**
  * Copias para leer sin Creabel: el libro (Word y texto), las fichas de cada tipo y el dossier.
- * Se hacen con el proyecto abierto; si no lo está (desde «Tus proyectos»), se abre un momento.
+ * Se hacen con el proyecto abierto; si no lo está (desde «Tus proyectos»), se abre un momento,
+ * salvo que `open` sea false (las copias automáticas no cambian lo que el usuario tiene delante).
  * Lo que falle se anota en `report.failed` y la copia sigue.
  */
-async function readableFiles(pid, report) {
-  if (store.project && store.project.id !== pid) return [];
+async function readableFiles(pid, report, open) {
+  if (store.project ? store.project.id !== pid : !open) return [];
   const opened = !store.project;
   const files = [];
   const d = dirs();
@@ -127,8 +130,12 @@ async function readableFiles(pid, report) {
       await add(`${slugify(t('export.dossier'))}.docx`, toDocx(await buildDossier(sections), { ...base, title: `${p.name} — ${t('export.dossier')}` }));
       report.dossier = true;
     });
+    // Si mientras tanto se ha entrado en otro proyecto, lo hecho no es de este.
+    if (!store.project || store.project.id !== pid) throw new Error('project changed');
   } catch (err) {
     console.error(err);
+    files.length = 0;
+    Object.assign(report, { book: false, sheets: 0, dossier: false });
     report.failed.push(t('backup.readme.readable'));
   } finally {
     // Se cierra si se abrió para esto y nadie ha entrado en él mientras tanto.
@@ -164,8 +171,12 @@ function readmeText(backup, paths, report) {
   return String.fromCharCode(0xFEFF) + lines.join('\r\n') + '\r\n';
 }
 
-/** Construye la copia completa en .zip. Devuelve { blob, filename, files, missing, failed }. */
-export async function buildBackupZip(pid) {
+/**
+ * Construye la copia completa en .zip. Devuelve { blob, filename, name, files, missing, failed }.
+ * `open`: si se puede abrir un momento el proyecto para añadir los documentos de lectura.
+ */
+export async function buildBackupZip(pid, { open = true } = {}) {
+  if (store.project && store.project.id === pid) await store.flush();
   const backup = await buildBackup(pid);
   const report = { failed: [], book: false, sheets: 0, dossier: false };
   // Cada archivo con su nombre por contenido. El mismo archivo subido dos veces va una sola vez
@@ -186,18 +197,23 @@ export async function buildBackupZip(pid) {
     wordlog: backup.wordlog, missing: backup.missing,
   };
   const files = [{ name: dataFile(), data: JSON.stringify(stored, null, 1), deflate: true }, ...attached];
-  files.push(...await readableFiles(pid, report));
+  files.push(...await readableFiles(pid, report, open));
   files.unshift({ name: t('backup.dir.readme'), data: readmeText(backup, paths, report), deflate: true });
   return {
     blob: await zipCompressed(files),
     filename: `${slugify(backup.project.name)}-${today()}.creabel.zip`,
+    name: backup.project.name,
     files: attached.length, missing: backup.missing, failed: report.failed,
   };
 }
 
+/**
+ * Hace la copia y la guarda (en Android, donde diga el usuario). Solo cuenta como hecha, para el
+ * recordatorio, si se ha guardado de verdad. Devuelve null si se cancela.
+ */
 export async function downloadBackup(pid) {
   const out = await buildBackupZip(pid);
-  downloadBlob(out.blob, out.filename);
+  if (!(await saveFile(out.blob, out.filename))) return null;
   await markBackup(pid);
   if (out.missing.length) toast(t('backup.missingToast', { list: out.missing.join(', ') }), 'error', 10000);
   return out;
@@ -205,23 +221,26 @@ export async function downloadBackup(pid) {
 
 // ---------- Recordatorio de copias ----------
 // La fecha de la última copia de cada proyecto se guarda en las preferencias (como texto JSON).
+// En Android va en otra clave: hasta la 0.1.1 apuntaba como hechas copias que no se guardaban.
 
-const stamp = () => stampOf(new Date());
+const DATES = isApp && isAndroid ? 'savedBackups' : 'lastBackups';
+export const stamp = () => stampOf(new Date());
 
-function backupDates() {
+export function backupDates() {
   try {
-    const map = JSON.parse(getPrefs().lastBackups || '{}');
+    const map = JSON.parse(getPrefs()[DATES] || '{}');
     return map && typeof map === 'object' ? map : {};
   } catch (e) {
     return {};
   }
 }
 
-async function markBackup(pid) {
+/** Apunta que se ha hecho una copia de un proyecto (`at`: cuándo, si no es ahora mismo). */
+export async function markBackup(pid, at = stamp()) {
   try {
-    await savePrefs({ lastBackups: JSON.stringify({ ...backupDates(), [pid]: stamp() }) });
+    await savePrefs({ [DATES]: JSON.stringify({ ...backupDates(), [pid]: at }) });
   } catch (e) {
-    // La copia ya se ha descargado; si no se puede anotar la fecha, solo se repetirá el aviso.
+    // La copia ya se ha guardado; si no se puede anotar la fecha, solo se repetirá el aviso.
   }
 }
 

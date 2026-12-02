@@ -572,7 +572,8 @@ export default [
         ['teczka-projektu.docx', 'Cały materiał roboczy w jednym dokumencie.'],
       ] },
       { p: 'Książka, karty i teczka pozwalają czytać twoją pracę bez Creabel; do przywrócenia potrzebne są tylko plik JSON i pliki. Kopia nie obejmuje zawartości [[data#trash|kosza]] ani preferencji aplikacji (motyw, język, przypomnienia), które nie należą do projektu.' },
-      { tip: 'W systemie Windows to, co eksportujesz (kopie zapasowe, Word, EPUB…), jest zapisywane w folderze Pobrane: komunikat podaje nazwę pliku i ma przycisk, który pokazuje go w folderze.' },
+      { tip: 'W systemie Windows to, co eksportujesz (kopie zapasowe, Word, EPUB…), jest zapisywane w folderze Pobrane: komunikat podaje nazwę pliku i ma przycisk, który pokazuje go w folderze. Na Androidzie Creabel pyta, gdzie go zapisać: w telefonie, na karcie czy w chmurze.' },
+      { p: 'W **Ustawieniach → Kopie zapasowe** możesz skopiować wszystkie projekty naraz, wybrać miejsce i włączyć **kopie automatyczne**: jak często, ile zachować i gdzie. Może to być folder (dysk, pamięć USB, dysk sieciowy lub folder w chmurze) albo serwer WebDAV (NAS, Nextcloud…). Powstają, gdy Creabel jest otwarty, i tylko z tego, co się zmieniło; tam też widać, kiedy była ostatnia i czy coś się nie powiodło. Kopie projektów, które nie są otwarte, zawierają wszystko, co potrzebne do ich przywrócenia, ale bez dokumentów do czytania.' },
       { h: 'Przywracanie kopii', id: 'restore' },
       { steps: [
         'Na ekranie „Twoje projekty” naciśnij „Importuj kopię”.',

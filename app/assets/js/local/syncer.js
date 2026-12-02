@@ -2,6 +2,9 @@
 // automática y el emparejamiento de dispositivos por QR. Se sincronizan siempre todos los
 // proyectos: estar conectados quiere decir tener los mismos proyectos (ver runSync).
 //
+// Todo lo que define una conexión (qué equipo es, cómo se conecta y se desconecta, qué pasa si
+// ahora no responde) se decide aquí; la pantalla (pages/syncsettings.js) solo pregunta y lo enseña.
+//
 // Destinos posibles (cada usuario elige los suyos):
 //  - un servidor WebDAV (su NAS, Nextcloud, un servicio en la nube…), por http o https, y con
 //    certificados no válidos solo si lo marca expresamente;
@@ -33,11 +36,28 @@ const defaults = () => ({
 
 export const syncAvailable = () => isApp && !!localEngine();
 
+/**
+ * Añade un equipo a una lista de equipos. El mismo PC puede llegar de dos maneras (por el QR, con
+ * el identificador del dispositivo, o escribiendo su dirección y su código): es el mismo si
+ * coincide el identificador o el código, y entonces se pone al día el que ya estaba en vez de
+ * tenerlo dos veces. Devuelve { peers, peer }.
+ */
+function mergePeer(list, peer) {
+  const same = (p) => p.id === peer.id || (!!peer.token && p.token === peer.token);
+  const old = list.find(same);
+  if (!old) return { peers: [...list, peer], peer };
+  const hosts = [...new Set([...(peer.hosts || []), ...(old.hosts || [])])].slice(0, 6);
+  const merged = { ...old, ...peer, id: old.id, hosts };
+  const at = list.indexOf(old);
+  return { peers: list.map((p, i) => (i === at ? merged : p)).filter((p, i) => i === at || !same(p)), peer: merged };
+}
+
 export function syncConfig() {
   const eng = localEngine();
   const saved = (eng && eng.kvGet(CONFIG)) || {};
   const d = defaults();
-  return { ...d, ...saved, webdav: { ...d.webdav, ...(saved.webdav || {}) }, hub: { ...d.hub, ...(saved.hub || {}) }, peers: saved.peers || [] };
+  const peers = (saved.peers || []).reduce((list, p) => mergePeer(list, p).peers, []);
+  return { ...d, ...saved, webdav: { ...d.webdav, ...(saved.webdav || {}) }, hub: { ...d.hub, ...(saved.hub || {}) }, peers };
 }
 
 export async function saveSyncConfig(patch) {
@@ -101,7 +121,7 @@ export function openAndroidSettings() {
 }
 
 /** ¿Es una dirección de la red de casa? (IPv4 privada o de enlace local, o un nombre .local) */
-export function isLocalHost(host) {
+function isLocalHost(host) {
   const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
   if (h.endsWith('.local')) return true;
   const o = h.split('.').map(Number);
@@ -117,7 +137,7 @@ export function usesLocalNetwork(cfg = syncConfig()) {
 }
 
 /** Si falla la red en Android sin el permiso de red local, el error lo dice. */
-function explainNetwork(err) {
+export function explainNetwork(err) {
   if (err && err.code === 'sync_network' && localNetworkState() !== 'granted') err.code = 'sync_local_network';
   return err;
 }
@@ -220,7 +240,15 @@ export function syncTargets(cfg = syncConfig()) {
   return out;
 }
 
-export const webdavFor = (settings) => webdavTransport({ ...settings, fetchImpl: httpFetch() });
+/** Comprueba un servidor WebDAV (sin guardarlo). Lanza un error si no se puede usar. */
+export const checkWebdav = (settings) => webdavTransport({ ...settings, fetchImpl: httpFetch() }).check();
+
+export const saveWebdav = (settings) => saveSyncConfig({ webdav: { ...settings, enabled: true } });
+
+export const disconnectWebdav = () => saveSyncConfig({ webdav: { ...syncConfig().webdav, enabled: false, url: '', user: '', password: '' } });
+
+/** ¿Va este servidor por la red de casa? */
+export const isLocalServer = (url) => isLocalHost(hostOf(url));
 
 /**
  * Por qué no se puede abrir una conexión con un equipo (lo dice la parte nativa, net.rs):
@@ -420,16 +448,29 @@ export const localProjects = () => {
 // ---------- Emparejar (QR) ----------
 
 const prettyCode = (token) => token.toUpperCase().match(/.{1,4}/g).join('-');
-export const cleanCode = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const cleanCode = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** En el PC: abre (o cierra) la carpeta compartida con los dispositivos emparejados. */
+/** Abre la carpeta compartida (o, si ya lo está, le cambia el código). */
+const startHub = (hub) => invoke('hub_start', { port: Number(hub.port) || HUB_PORT, token: hub.token, key: hubKey(hub.token) });
+
+/**
+ * En el PC: abre (o cierra) la carpeta compartida con los dispositivos emparejados. Si no se
+ * puede abrir, queda desactivada y lanza el error.
+ */
 export async function setHub(enabled) {
   const cfg = syncConfig();
   const hub = { ...cfg.hub, enabled };
   if (enabled && !hub.token) hub.token = newId(20);
   await saveSyncConfig({ hub });
   if (enabled) {
-    await invoke('hub_start', { port: Number(hub.port) || HUB_PORT, token: hub.token, key: hubKey(hub.token) });
+    try {
+      await startHub(hub);
+    } catch (err) {
+      await saveSyncConfig({ hub: { ...syncConfig().hub, enabled: false } });
+      // Lo que falla en la parte nativa llega como texto.
+      const e = err instanceof Error ? err : new Error(String(err));
+      throw Object.assign(e, { code: e.code || 'hub' });
+    }
     // Se rellena ya la carpeta compartida con los proyectos: si no, el otro dispositivo no
     // encontraría nada hasta la siguiente sincronización automática.
     syncNow();
@@ -444,7 +485,7 @@ export async function renewHubCode() {
   const cfg = syncConfig();
   const hub = { ...cfg.hub, token: newId(20) };
   await saveSyncConfig({ hub });
-  if (hub.enabled) await invoke('hub_start', { port: Number(hub.port) || HUB_PORT, token: hub.token, key: hubKey(hub.token) });
+  if (hub.enabled) await startHub(hub);
   return hub;
 }
 
@@ -476,23 +517,32 @@ export function parsePairing(text) {
   return { id: q.get('d') || newId(8), name: q.get('n') || hosts[0], hosts, port: Number(q.get('p')) || HUB_PORT, token: cleanCode(q.get('k')) };
 }
 
-/**
- * Comprueba un equipo y lo guarda entre los emparejados. Quien lo llama sincroniza después
- * (syncNow) para traer ya todos sus proyectos.
- */
-export async function addPeer(peer) {
-  await peerTransport(peer).check();
-  const cfg = syncConfig();
-  const peers = [...cfg.peers.filter((p) => p.id !== peer.id), peer];
-  await saveSyncConfig({ peers });
-  return peer;
+/** Lo escrito a mano (dirección, código y nombre) como equipo, o null si no vale. */
+export function typedPairing({ address, code, name }) {
+  const m = /^\s*([^:\s]+)(?::(\d+))?\s*$/.exec(address || '');
+  const token = cleanCode(code);
+  if (!m || token.length < 12) return null;
+  return { id: 'm' + token.slice(0, 7), name: String(name || '').trim() || m[1], hosts: [m[1]], port: Number(m[2]) || HUB_PORT, token };
 }
 
-/** Guarda un equipo sin comprobarlo (para cuando ahora no está al alcance). */
-export async function savePeer(peer) {
-  const cfg = syncConfig();
-  await saveSyncConfig({ peers: [...cfg.peers.filter((p) => p.id !== peer.id), peer] });
-  return peer;
+/**
+ * Empareja un equipo: lo comprueba y lo guarda. Si ahora no responde se guarda igualmente (se le
+ * seguirá buscando en cada sincronización, también si cambia de dirección); con cualquier otro
+ * error no se guarda. Devuelve { peer, reached, key }: el equipo tal como ha quedado guardado, si
+ * ha respondido y la clave de su conexión, para sincronizarla ya (syncNow).
+ */
+export async function connectPeer(candidate) {
+  let reached = true;
+  try {
+    await peerTransport(candidate).check();
+  } catch (err) {
+    explainNetwork(err);
+    if (err.code !== 'sync_network' && err.code !== 'sync_local_network') throw err;
+    reached = false;
+  }
+  const { peers, peer } = mergePeer(syncConfig().peers, candidate);
+  await saveSyncConfig({ peers });
+  return { peer, reached, key: 'peer:' + peer.id };
 }
 
 export async function removePeer(id) {
@@ -545,7 +595,7 @@ export function startAutoSync() {
   const cfg = syncConfig();
   // En el PC, la carpeta compartida vuelve a abrirse al arrancar si estaba activada.
   if (isDesktopApp && cfg.hub.enabled && cfg.hub.token) {
-    invoke('hub_start', { port: Number(cfg.hub.port) || HUB_PORT, token: cfg.hub.token, key: hubKey(cfg.hub.token) }).catch((err) => {
+    startHub(cfg.hub).catch((err) => {
       status.errors.hub = { at: new Date().toISOString(), code: 'hub', message: String(err.message || err) };
       emit();
     });

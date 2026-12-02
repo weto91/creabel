@@ -7,6 +7,10 @@
 // - cada pocos segundos se pide al servidor lo cambiado desde la última vez y se incorpora;
 // - si dos dispositivos escriben a la vez el mismo texto, el servidor rechaza el segundo
 //   guardado y aquí se resuelve sin perder nada (en las escenas, como una revisión aparte).
+//
+// Todo lo que está a medio guardar se sabe aquí: lo escrito en un editor que aún no ha llegado
+// (hold), los cambios en espera de los elementos y los de los datos del proyecto. flush() lo
+// guarda todo, así que es lo único que hay que llamar antes de cerrar, salir o exportar.
 import { api } from './api.js';
 import { uid, today, formatTimestamp } from './text.js';
 import { t } from './i18n.js';
@@ -14,6 +18,9 @@ import { t } from './i18n.js';
 const listeners = new Set();
 const pending = new Map(); // id -> { patch, timer }
 const inflight = new Map(); // id -> Promise
+const buffers = new Set(); // lo escrito que aún no ha llegado aquí: funciones que lo traen (ver hold)
+let projectPending = null; // datos del proyecto en espera: { pid, data, timer }
+let projectInflight = Promise.resolve();
 // Lo último que se sabe que tiene el servidor de cada elemento:
 // id -> { data (JSON), seq (número de cambio), bodySeq (número de cambio de su texto) }
 const synced = new Map();
@@ -64,13 +71,20 @@ export const store = {
   saveState() {
     if (lastError) return 'error';
     if (saving > 0) return 'saving';
-    if (pending.size) return 'dirty';
+    if (pending.size || projectPending || buffers.size) return 'dirty';
     return 'saved';
   },
 
   hasPending() {
-    return pending.size > 0 || inflight.size > 0;
+    return pending.size > 0 || inflight.size > 0 || !!projectPending || buffers.size > 0;
   },
+
+  /**
+   * Un editor tiene algo escrito que aún no ha entregado: `deliver` lo entrega (llama a update,
+   * patchData…). Con release deja de contar: ya está entregado, o se descarta.
+   */
+  hold(deliver) { buffers.add(deliver); },
+  release(deliver) { buffers.delete(deliver); },
 
   async open(pid) {
     await this.flush();
@@ -146,6 +160,7 @@ export const store = {
       throw err;
     }
     this.emit({ type: 'create', id: entity.id });
+    if (type === 'scene' && entity.words) this.logWordsSoon();
     return entity;
   },
 
@@ -164,6 +179,7 @@ export const store = {
     }
     Object.assign(p.patch, patch);
     clearTimeout(p.timer);
+    if (e.type === 'scene' && 'words' in patch) this.logWordsSoon();
     this.emit({ type: 'update', id });
     if (delay > 0) {
       p.timer = setTimeout(() => this._flushOne(id), delay);
@@ -289,6 +305,11 @@ export const store = {
 
   /** Envía todo lo pendiente y espera a que termine. Devuelve false si algo no se pudo guardar. */
   async flush() {
+    for (const deliver of [...buffers]) {
+      buffers.delete(deliver);
+      try { deliver(); } catch (err) { console.error(err); }
+    }
+    await this._flushProject();
     const ids = [...pending.keys()];
     await Promise.all(ids.map((id) => this._flushOne(id)));
     await Promise.all([...inflight.values()].map((p) => p.catch(() => {})));
@@ -302,6 +323,8 @@ export const store = {
     for (let i = 0; i < ids.length; i++) {
       for (const e of this.entities.values()) if (e.parent_id === ids[i]) ids.push(e.id);
     }
+    // Lo escrito cuenta por el total del proyecto: si se va alguna escena, cambia.
+    if (ids.some((x) => (this.get(x) || {}).type === 'scene')) this.logWordsSoon();
     for (const x of ids) {
       const p = pending.get(x);
       if (p) { clearTimeout(p.timer); pending.delete(x); }
@@ -330,13 +353,68 @@ export const store = {
 
   /** Cambia datos del proyecto. `data_patch` fija solo algunas claves de `data`. */
   async updateProject(patch) {
-    const updated = await api.post('projects/' + this.project.id, patch);
-    Object.assign(this.project, updated, { data: objectify(updated.data) });
+    this._projectSaved(await api.post('projects/' + this.project.id, patch));
+  },
+
+  /** El proyecto tal como ha quedado guardado, más lo que aún está en espera. */
+  _projectSaved(updated) {
+    if (!this.project || this.project.id !== updated.id) return;
+    const waiting = projectPending && projectPending.pid === updated.id ? projectPending.data : {};
+    Object.assign(this.project, updated, { data: { ...objectify(updated.data), ...waiting } });
     this.emit({ type: 'project' });
   },
 
-  patchProjectData(partial) {
-    return this.updateProject({ data_patch: partial });
+  /**
+   * Cambia algunas claves de los datos del proyecto. Con delay > 0 el guardado se agrupa
+   * (autoguardado mientras se escribe), como en los elementos; si falla, se reintenta.
+   */
+  async patchProjectData(partial, delay = 0) {
+    const pid = this.project.id;
+    const before = projectPending && projectPending.pid === pid ? projectPending : null;
+    if (before) clearTimeout(before.timer);
+    const data = { ...(before ? before.data : {}), ...partial };
+    if (delay > 0) {
+      this.project.data = { ...(this.project.data || {}), ...partial };
+      projectPending = { pid, data, timer: setTimeout(() => this._flushProject(), delay) };
+      this.emit({ type: 'update', id: pid });
+      return;
+    }
+    if (before) projectPending = null;
+    try {
+      await this.updateProject({ data_patch: data });
+    } catch (err) {
+      // Lo que ya estaba en espera no se pierde por que falle lo de ahora.
+      if (before) projectPending = { pid, data: { ...before.data, ...(projectPending ? projectPending.data : {}) }, timer: projectPending ? projectPending.timer : null };
+      throw err;
+    }
+  },
+
+  /** Guarda los datos del proyecto que están en espera. */
+  async _flushProject() {
+    const p = projectPending;
+    if (!p) { await projectInflight; return; }
+    projectPending = null;
+    clearTimeout(p.timer);
+    saving++;
+    this.emit({ type: 'save' });
+    const run = projectInflight.then(async () => {
+      try {
+        this._projectSaved(await api.post('projects/' + p.pid, { data_patch: p.data }));
+        lastError = null;
+      } catch (err) {
+        lastError = err;
+        // Se conserva para reintentarlo en el siguiente guardado (si no se ha cambiado de proyecto).
+        if (this.project && this.project.id === p.pid) {
+          projectPending = { pid: p.pid, data: { ...p.data, ...(projectPending ? projectPending.data : {}) }, timer: projectPending ? projectPending.timer : null };
+        }
+        this.emit({ type: 'save-error', error: err });
+      } finally {
+        saving--;
+        this.emit({ type: 'save' });
+      }
+    });
+    projectInflight = run;
+    await run;
   },
 
   // ---------- Cambios hechos desde otros dispositivos ----------
@@ -417,8 +495,7 @@ export const store = {
       }
     }
     if (res.project && (res.project.meta_seq || 0) > (this.project.meta_seq || 0)) {
-      Object.assign(this.project, res.project, { data: objectify(res.project.data) });
-      this.emit({ type: 'project' });
+      this._projectSaved(res.project);
       changed.push(this.project.id);
     }
     return changed;
@@ -457,14 +534,37 @@ export const store = {
   },
 
   // ---------- Textos de escenas ----------
+  // El texto de una escena es el de su revisión en uso. La escena lleva además el recuento de
+  // palabras de ese texto, y el total del proyecto va al histórico del día.
 
-  /** Map idEscena -> HTML de su revisión activa. Solo se pide al servidor el texto de esas revisiones. */
+  /** La revisión en uso de una escena (la elegida o, si no está, la última). null si no tiene ninguna. */
+  liveRevision(scene) {
+    const revs = this.list('revision', scene.id);
+    return revs.find((r) => r.id === scene.data.activeRevision) || revs[revs.length - 1] || null;
+  },
+
+  /** Guarda el texto de una revisión y su recuento (también en la escena, si es la que está en uso). */
+  saveRevision(revision, html, { words, chars }, delay = 0) {
+    const scene = this.get(revision.parent_id);
+    const live = !!scene && this.liveRevision(scene) === revision;
+    return Promise.all([
+      this.update(revision.id, { body: html, words, chars }, delay),
+      live ? this.update(scene.id, { words, chars }, delay) : null,
+    ]);
+  },
+
+  /** Pone en uso otra revisión de la escena. */
+  useRevision(scene, id) {
+    const rev = this.get(id);
+    return this.update(scene.id, { data: { ...scene.data, activeRevision: id }, words: rev ? rev.words : 0, chars: rev ? rev.chars : 0 });
+  },
+
+  /** Map idEscena -> HTML de su revisión en uso. Solo se pide al servidor el texto de esas revisiones. */
   async sceneTexts() {
     await this.flush();
     const activeOf = new Map(); // idEscena -> idRevisión en uso
     for (const scene of this.list('scene')) {
-      const revs = this.list('revision', scene.id);
-      const active = revs.find((r) => r.id === scene.data.activeRevision) || revs[revs.length - 1];
+      const active = this.liveRevision(scene);
       if (active) activeOf.set(scene.id, active.id);
     }
     const byId = new Map();

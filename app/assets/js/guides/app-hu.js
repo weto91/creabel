@@ -572,7 +572,8 @@ export default [
         ['projektdosszie.docx', 'A teljes munkaanyag egyetlen dokumentumban.'],
       ] },
       { p: 'A könyv, az adatlapok és a dosszié arra valók, hogy a munkádat a Creabel nélkül is elolvashasd; a visszaállításhoz csak a JSON és a fájlok kellenek. Nem kerül bele, ami a [[data#trash|lomtárban]] van, sem az alkalmazás beállításai (téma, nyelv, figyelmeztetések), mert ezek nem a projekthez tartoznak.' },
-      { tip: 'Windowson minden, amit exportálsz (biztonsági mentések, Word, EPUB…), a Letöltések mappába kerül: egy értesítés kiírja a fájl nevét, és egy gombbal megmutathatod a mappájában.' },
+      { tip: 'Windowson minden, amit exportálsz (biztonsági mentések, Word, EPUB…), a Letöltések mappába kerül: egy értesítés kiírja a fájl nevét, és egy gombbal megmutathatod a mappájában. Androidon a Creabel megkérdezi, hová mentse: a telefonra, egy kártyára vagy a felhőbe.' },
+      { p: 'A **Beállítások → Biztonsági mentések** részben egyszerre lemásolhatod az összes projektet, kiválaszthatod, hová, és bekapcsolhatod az **automatikus mentéseket**: milyen gyakran, hány maradjon meg és hol. Lehet mappa (lemez, USB, hálózati meghajtó vagy felhőmappa) vagy WebDAV-kiszolgáló (NAS, Nextcloud…). Akkor készülnek, amikor a Creabel nyitva van, és csak arról, ami megváltozott; ugyanott látszik, mikor volt az utolsó, és hogy történt-e hiba. A nem megnyitott projektek mentései mindent tartalmaznak a visszaállításhoz, de az olvasható dokumentumokat nem.' },
       { h: 'Mentés visszaállítása', id: 'restore' },
       { steps: [
         'A „Projektjeid” oldalon nyomd meg a „Mentés importálása” gombot.',

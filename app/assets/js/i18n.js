@@ -70,6 +70,27 @@ export async function loadLang(code) {
   return c;
 }
 
+/**
+ * Carga todos los idiomas: para leer un archivo exportado con la interfaz en cualquiera de ellos
+ * (ver import/vocabulary.js).
+ */
+export async function loadAllLangs() {
+  await Promise.all(LANGS.map((l) => loadLang(l.code)));
+}
+
+/** Cuántos idiomas hay cargados. */
+export const loadedLangs = () => Object.keys(dicts).length;
+
+/** Valores de una clave en todos los idiomas cargados: primero el de la interfaz y su reserva. */
+export function trAll(key) {
+  const out = [];
+  for (const code of new Set([...langChain(), ...Object.keys(dicts)])) {
+    const value = dicts[code] && dicts[code][key];
+    if (value !== undefined && !out.includes(value)) out.push(value);
+  }
+  return out;
+}
+
 export function setLang(code) {
   lang = dicts[code] ? code : 'es';
   document.documentElement.lang = lang;

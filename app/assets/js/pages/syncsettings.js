@@ -19,9 +19,9 @@ import { isDesktopApp, isAndroid } from '../platform.js';
 import { localEngine } from '../api.js';
 import {
   syncConfig, saveSyncConfig, syncStatus, onSyncStatus, syncNow, localProjects,
-  webdavFor, setHub, renewHubCode, pairingInfo, parsePairing, addPeer, savePeer, removePeer, scanCode, cleanCode, HUB_PORT,
+  checkWebdav, saveWebdav, disconnectWebdav, isLocalServer, setHub, renewHubCode, pairingInfo, parsePairing, typedPairing, connectPeer, removePeer, scanCode, HUB_PORT,
   probePeer, probeHub, networkProfiles, firewallStatus, allowInFirewall, cameraPermission, requestCameraPermission, openAppSettings,
-  localNetworkState, requestLocalNetwork, openAndroidSettings, isLocalHost,
+  localNetworkState, requestLocalNetwork, openAndroidSettings,
 } from '../local/syncer.js';
 
 /** Texto de un error de sincronización. */
@@ -185,19 +185,20 @@ export function syncSection({ query = {} }) {
     // Android 17: sin el permiso de red local no se puede llegar al equipo.
     await needLocalNetwork();
     toast(t('sync.pairing', { name: peer.name }), 'info', 3000);
+    let out;
     try {
-      await addPeer(peer);
+      out = await connectPeer(peer);
     } catch (err) {
-      if (err.code === 'sync_auth') { toast(t('sync.probe.auth'), 'error', 10000); return; }
-      if (err.code !== 'sync_network' && err.code !== 'sync_local_network') { toast(syncErrorText(err), 'error', 10000); return; }
-      // No responde ahora: se guarda igualmente (Creabel lo seguirá buscando en cada
-      // sincronización, también si cambia de dirección) y se dice qué pasa con cada dirección.
-      await savePeer(peer);
-      show('connections');
-      await probeDialog(peer, t('sync.pairSavedOffline', { name: peer.name }));
+      toast(err.code === 'sync_auth' ? t('sync.probe.auth') : syncErrorText(err), 'error', 10000);
       return;
     }
-    await afterConnect('peer:' + peer.id, peer.name);
+    if (!out.reached) {
+      // No responde ahora, pero ha quedado guardado: se dice qué pasa con cada dirección.
+      show('connections');
+      await probeDialog(out.peer, t('sync.pairSavedOffline', { name: out.peer.name }));
+      return;
+    }
+    await afterConnect(out.key, out.peer.name);
   };
   const scan = () => guard(async () => {
     // Primero el permiso de la cámara: Android pregunta con su aviso; si se dijo que no una vez,
@@ -230,18 +231,18 @@ export function syncSection({ query = {} }) {
     insecure.addEventListener('change', showWarn);
     showWarn();
     const connectWebdav = () => guard(async () => {
-      const settings = { enabled: true, url: url.value.trim(), user: user.value.trim(), password: password.value, root: root.value.trim().replace(/^\/+|\/+$/g, ''), insecure: insecure.checked };
+      const settings = { url: url.value.trim(), user: user.value.trim(), password: password.value, root: root.value.trim().replace(/^\/+|\/+$/g, ''), insecure: insecure.checked };
       if (!settings.url) { toast(t('sync.urlMissing'), 'error'); url.focus(); return; }
-      if (isLocalHost(hostOfUrl(settings.url))) await needLocalNetwork();
+      if (isLocalServer(settings.url)) await needLocalNetwork();
       try {
-        await webdavFor(settings).check();
+        await checkWebdav(settings);
       } catch (err) {
         if (!(await confirmDialog(t('sync.webdavFailed', { error: syncErrorText(err) }), { confirmLabel: t('sync.saveAnyway') }))) return;
-        await saveSyncConfig({ webdav: settings });
+        await saveWebdav(settings);
         show('connections');
         return;
       }
-      await saveSyncConfig({ webdav: settings });
+      await saveWebdav(settings);
       await afterConnect('webdav', t('sync.target.webdav'));
     });
 
@@ -250,9 +251,9 @@ export function syncSection({ query = {} }) {
     const code = input('', { placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX', autocomplete: 'off', spellcheck: 'false' });
     const name = input(t('sync.peerDefault'), { maxlength: 60 });
     const connectTyped = () => guard(async () => {
-      const m = /^\s*([^:\s]+)(?::(\d+))?\s*$/.exec(address.value);
-      if (!m || cleanCode(code.value).length < 12) { toast(t('sync.badCode'), 'error'); return; }
-      await pair({ id: 'm' + cleanCode(code.value).slice(0, 7), name: name.value.trim() || m[1], hosts: [m[1]], port: Number(m[2]) || HUB_PORT, token: cleanCode(code.value) });
+      const peer = typedPairing({ address: address.value, code: code.value, name: name.value });
+      if (!peer) { toast(t('sync.badCode'), 'error'); return; }
+      await pair(peer);
     });
 
     return [
@@ -325,7 +326,7 @@ export function syncSection({ query = {} }) {
           btn(t('sync.disconnect'), { small: true, kind: 'ghost', onClick: async () => {
             if (!(await confirmDialog(t('sync.disconnectConfirm', { name: t('sync.target.webdav') }), { danger: true, confirmLabel: t('sync.disconnect') }))) return;
             await guard(async () => {
-              await saveSyncConfig({ webdav: { ...syncConfig().webdav, enabled: false, url: '', user: '', password: '' } });
+              await disconnectWebdav();
               drawBody();
             });
           } }),
@@ -416,7 +417,7 @@ export function syncSection({ query = {} }) {
     toggle.checked = !!cfg.hub.enabled;
     toggle.addEventListener('change', () => guard(async () => {
       const on = toggle.checked;
-      try { await setHub(on); } catch (err) { toggle.checked = false; await saveSyncConfig({ hub: { ...syncConfig().hub, enabled: false } }); throw Object.assign(err, { code: err.code || 'hub' }); }
+      try { await setHub(on); } catch (err) { toggle.checked = false; throw err; }
       drawHubState();
       await drawHub();
     }));

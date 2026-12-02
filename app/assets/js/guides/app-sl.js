@@ -572,7 +572,8 @@ export default [
         ['dosje-projekta.docx', 'Vse delovno gradivo v enem dokumentu.'],
       ] },
       { p: 'Knjiga, kartice in dosje so tam zato, da lahko svoje delo berete brez Creabela; za obnovitev sta potrebna le JSON in datoteke. Ne vsebuje tega, kar je v [[data#trash|košu]], niti nastavitev aplikacije (tema, jezik, opozorila), ki niso del projekta.' },
-      { tip: 'V sistemu Windows se vse, kar izvozite (varnostne kopije, Word, EPUB…), shrani v mapo Prenosi: obvestilo pove ime datoteke in ima gumb, ki jo pokaže v mapi.' },
+      { tip: 'V sistemu Windows se vse, kar izvozite (varnostne kopije, Word, EPUB…), shrani v mapo Prenosi: obvestilo pove ime datoteke in ima gumb, ki jo pokaže v mapi. V sistemu Android Creabel vpraša, kam naj jo shrani: v telefon, na kartico ali v oblak.' },
+      { p: 'V **Nastavitve → Varnostne kopije** lahko kopirate vse projekte hkrati, izberete kam in vklopite **samodejne kopije**: kako pogosto, koliko jih ohraniti in kje. Lahko je mapa (disk, USB, omrežni pogon ali mapa v oblaku) ali strežnik WebDAV (NAS, Nextcloud …). Naredijo se, ko je Creabel odprt, in samo za tisto, kar se je spremenilo; tam se vidi tudi, kdaj je bila zadnja in ali kaj ni uspelo. Kopije projektov, ki niso odprti, vsebujejo vse za obnovitev, ne pa dokumentov za branje.' },
       { h: 'Obnovitev kopije', id: 'restore' },
       { steps: [
         'V »Vaši projekti« pritisnite »Uvozi kopijo«.',

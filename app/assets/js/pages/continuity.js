@@ -6,7 +6,7 @@ import { t, tn } from '../i18n.js';
 import { store } from '../store.js';
 import { uid, formatDateTime } from '../text.js';
 import { btn, addBtn, pageHeader, emptyState, tabs, modal, formDialog, pickDialog, confirmDialog, menuButton, listSearch, toast, errorText } from '../ui.js';
-import { allScenesOrdered, chaptersOrdered, chapterLabel, chapterNumbers, scenesOf, displayName, entityHref, customType } from '../model.js';
+import { allScenesOrdered, chaptersOrdered, chapterLabel, chapterNumbers, scenesOf, displayName, entityHref, kindGroup, sceneHas, sceneLocationIds } from '../model.js';
 import { pickItem, miniCard } from '../components.js';
 import {
   STATE_TYPES, READER, sceneStates, scenePeople, sceneRef, trackOf, secretReveals, whoLabel, runChecks, ignoredChecks, setIgnored,
@@ -130,10 +130,10 @@ export async function stateDialog(scene, state) {
   let entity = state ? store.get(state.entity) : null;
   if (!entity) {
     // Primero lo marcado en la escena; después, el resto.
-    const marked = new Set([...scenePeople(scene).map((c) => c.id), ...['objects', 'custom', 'groups', 'locations'].flatMap((k) => (Array.isArray(scene.data[k]) ? scene.data[k] : []))]);
+    const here = (e) => (e.type === 'location' ? sceneLocationIds(scene).includes(e.id) : sceneHas(scene, e));
     const items = STATE_TYPES.flatMap((type) => store.list(type).map((e) => pickItem(e, {
-      group: marked.has(e.id) ? t('state.inScene') : type === 'custom' ? (customType(e) || {}).name || t('custom.plural') : t(type + '.plural'),
-      order: marked.has(e.id) ? 0 : 1,
+      group: here(e) ? t('state.inScene') : kindGroup(e),
+      order: here(e) ? 0 : 1,
     }))).sort((a, b) => a.order - b.order);
     const picked = await pickDialog({ title: t('state.whose'), items, single: true, emptyText: t('tags.noneAvailable') });
     if (!picked || !picked[0]) return false;

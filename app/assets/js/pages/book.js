@@ -13,6 +13,7 @@ import { downloadBackup, createSequel } from '../backup.js';
 import { matterHtml } from '../export/build.js';
 
 const TABS = ['details', 'goals', 'pages', 'project'];
+const AUTOSAVE = 1200; // lo que se espera desde la última letra para guardar
 const MATTER = ['copyright', 'dedication', 'epigraph', 'acknowledgments', 'about'];
 
 export async function bookPage({ el, pid, query }) {
@@ -28,21 +29,10 @@ export async function bookPage({ el, pid, query }) {
   // Lo escrito con versiones anteriores era texto plano: se pasa a párrafos.
   for (const key of MATTER) matter[key] = matterHtml(matter[key]);
   let editors = [];
-  let timer = null;
   const saveMatter = async () => {
-    clearTimeout(timer);
-    timer = null;
     try { await store.patchProjectData({ matter: { ...matter } }); } catch (err) { toast(errorText(err), 'error'); }
   };
-  const saveMatterSoon = () => {
-    clearTimeout(timer);
-    timer = setTimeout(saveMatter, 1200);
-  };
-  const flushMatter = async () => {
-    for (const e of editors) e.flush();
-    if (timer) await saveMatter();
-    if (synopsisTimer) await saveSynopsis();
-  };
+  const saveMatterSoon = () => store.patchProjectData({ matter: { ...matter } }, AUTOSAVE);
   const dropEditors = () => {
     for (const e of editors) { e.flush(); e.destroy(); }
     editors = [];
@@ -97,10 +87,7 @@ export async function bookPage({ el, pid, query }) {
   // se guardan en los datos del proyecto y se guardan solas, como las páginas preliminares.
 
   let synopsis = p.data.synopsis || '';
-  let synopsisTimer = null;
   const saveSynopsis = async () => {
-    clearTimeout(synopsisTimer);
-    synopsisTimer = null;
     try { await store.patchProjectData({ synopsis }); } catch (err) { toast(errorText(err), 'error'); }
   };
 
@@ -163,8 +150,7 @@ export async function bookPage({ el, pid, query }) {
       value: synopsis, toolbar: 'basic', lang: p.language, placeholder: t('synopsis.placeholder'),
       onChange: (html) => {
         synopsis = html;
-        clearTimeout(synopsisTimer);
-        synopsisTimer = setTimeout(saveSynopsis, 1200);
+        store.patchProjectData({ synopsis }, AUTOSAVE);
       },
       onSave: saveSynopsis,
     });
@@ -173,6 +159,7 @@ export async function bookPage({ el, pid, query }) {
     body.append(h('form.form.panel', { onsubmit: async (e) => {
       e.preventDefault();
       try {
+        editor.flush();
         await store.updateProject({
           name: name.value.trim(), author: author.value.trim(), language: language.value,
           data_patch: {
@@ -180,8 +167,6 @@ export async function bookPage({ el, pid, query }) {
             published: published.value || '', publisher: publisher.value.trim(), logline: logline.value.trim(), synopsis,
           },
         });
-        clearTimeout(synopsisTimer);
-        synopsisTimer = null;
         toast(t('common.saved'), 'success');
       } catch (err) {
         toast(errorText(err), 'error');
@@ -281,7 +266,7 @@ export async function bookPage({ el, pid, query }) {
   };
 
   const draw = async () => {
-    await flushMatter();
+    await store.flush();
     dropEditors();
     clear(tabsEl).append(tabs(TABS.map((key) => ({ key, label: t('book.tab.' + key) })), tab, (key) => { tab = key; draw(); }));
     clear(body);
@@ -296,7 +281,7 @@ export async function bookPage({ el, pid, query }) {
   await draw();
 
   return async () => {
-    await flushMatter();
+    await store.flush();
     dropEditors();
   };
 }

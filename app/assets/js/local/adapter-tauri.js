@@ -21,8 +21,6 @@ export function tauriAdapter() {
   const select = (query, values = []) => invoke('plugin:sql|select', { db: DB, query, values });
 
   return {
-    autoAuth: true,
-
     async load() {
       await invoke('plugin:sql|load', { db: DB });
       await execute('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');

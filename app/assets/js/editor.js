@@ -4,6 +4,7 @@ import { h, icon } from './dom.js';
 import { t, tn } from './i18n.js';
 import { sanitizeHtml, htmlToText, textToHtml, countWords, countChars, findRanges } from './text.js';
 import { getPrefs } from './prefs.js';
+import { store } from './store.js';
 
 const HIGHLIGHT_COLOR = '#ffe58a';
 const SMART_RULES = [['--', '—'], ['...', '…'], ['<<', '«'], ['>>', '»']];
@@ -53,6 +54,7 @@ export function createEditor(opts = {}) {
   const emit = () => {
     clearTimeout(timer);
     timer = null;
+    store.release(emit);
     const html = getHTML();
     if (html === lastHtml) return;
     lastHtml = html;
@@ -64,6 +66,7 @@ export function createEditor(opts = {}) {
     area.classList.toggle('is-empty', isEmpty());
     clearTimeout(timer);
     timer = setTimeout(emit, 300);
+    store.hold(emit); // hasta que se entregue, cuenta como pendiente de guardar
   };
 
   // ---------- Barra de herramientas ----------
@@ -477,6 +480,7 @@ export function createEditor(opts = {}) {
     destroy() {
       clearTimeout(timer);
       timer = null;
+      store.release(emit);
       clearPaint();
       document.removeEventListener('selectionchange', onSelection);
       if (root.classList.contains('is-fullscreen')) setFullscreen(false);

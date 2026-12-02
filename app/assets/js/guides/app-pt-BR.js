@@ -572,7 +572,8 @@ export default [
         ['dossie-do-projeto.docx', 'Todo o material de trabalho em um documento.'],
       ] },
       { p: 'O livro, as fichas e o dossiê existem para que você possa ler o seu trabalho sem o Creabel; para restaurar, só são necessários o JSON e os arquivos. Não entram o que está na [[data#trash|lixeira]] nem as preferências do aplicativo (tema, idioma, avisos), que não fazem parte do projeto.' },
-      { tip: 'No Windows, o que você exporta (cópias de segurança, Word, EPUB…) é salvo na pasta Downloads: um aviso informa o nome e traz um botão para mostrá-lo na pasta.' },
+      { tip: 'No Windows, o que você exporta (cópias de segurança, Word, EPUB…) é salvo na pasta Downloads: um aviso informa o nome e traz um botão para mostrá-lo na pasta. No Android, o Creabel pergunta onde salvar: no celular, em um cartão ou na nuvem.' },
+      { p: 'Em **Configurações → Backups** você pode copiar todos os projetos de uma vez, escolher onde e ativar os **backups automáticos**: com que frequência, quantos manter e em que lugar. Serve uma pasta (um disco, um pen drive, uma unidade de rede ou a de uma nuvem) ou um servidor WebDAV (um NAS, Nextcloud…). São feitos com o Creabel aberto e só do que mudou; ali mesmo se vê quando foi o último e se algo falhou. Os dos projetos que não estão abertos trazem tudo o que é preciso para restaurá-los, mas não os documentos de leitura.' },
       { h: 'Restaurar um backup', id: 'restore' },
       { steps: [
         'Em “Seus projetos”, clique em “Importar backup”.',

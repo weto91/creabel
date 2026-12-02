@@ -572,7 +572,8 @@ export default [
         ['dossier-du-projet.docx', 'Tout le matériel de travail dans un seul document.'],
       ] },
       { p: 'Le livre, les fiches et le dossier sont là pour que vous puissiez lire votre travail sans Creabel ; pour restaurer, seuls le JSON et les fichiers sont nécessaires. Ce qui se trouve dans la [[data#trash|corbeille]] n’est pas inclus, pas plus que les préférences de l’application (thème, langue, rappels), qui n’appartiennent pas au projet.' },
-      { tip: 'Sous Windows, ce que vous exportez (sauvegardes, Word, EPUB…) est enregistré dans le dossier Téléchargements : un message indique son nom et propose un bouton pour l’afficher dans son dossier.' },
+      { tip: 'Sous Windows, ce que vous exportez (sauvegardes, Word, EPUB…) est enregistré dans le dossier Téléchargements : un message indique son nom et propose un bouton pour l’afficher dans son dossier. Sous Android, Creabel demande où l’enregistrer : sur le téléphone, sur une carte ou dans le cloud.' },
+      { p: 'Dans **Réglages → Sauvegardes**, vous pouvez copier tous les projets à la fois, choisir où et activer les **sauvegardes automatiques** : à quelle fréquence, combien en garder et à quel endroit. Un dossier convient (un disque, une clé USB, un lecteur réseau ou celui d’un cloud), ou un serveur WebDAV (un NAS, Nextcloud…). Elles se font avec Creabel ouverte et uniquement pour ce qui a changé ; on y voit aussi quand a eu lieu la dernière et si quelque chose a échoué. Celles des projets non ouverts contiennent tout ce qu’il faut pour les restaurer, mais pas les documents de lecture.' },
       { h: 'Restaurer une sauvegarde', id: 'restore' },
       { steps: [
         'Dans « Vos projets », cliquez sur « Importer une sauvegarde ».',

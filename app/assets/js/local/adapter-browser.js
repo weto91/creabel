@@ -39,7 +39,7 @@ function memoryFiles(initial = {}, onChange = null) {
   };
 }
 
-export function browserAdapter({ autoAuth = false } = {}) {
+export function browserAdapter() {
   let state = { kv: {}, rows: {}, files: {} };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -50,7 +50,6 @@ export function browserAdapter({ autoAuth = false } = {}) {
   };
   const files = memoryFiles(state.files, () => { state.files = Object.fromEntries(files.map); });
   return {
-    autoAuth,
     load: async () => ({ kv: state.kv, rows: Object.entries(state.rows).map(([key, json]) => ({ tbl: key.split(':')[0], json })) }),
     commit: async ({ upserts, deletes, kv }) => {
       for (const u of upserts) state.rows[u.tbl + ':' + u.id] = u.json;
@@ -69,7 +68,6 @@ export function memoryAdapter() {
   const rows = new Map();
   const kvs = {};
   return {
-    autoAuth: true,
     load: async () => ({ kv: { ...kvs }, rows: [...rows.entries()].map(([key, json]) => ({ tbl: key.split(':')[0], json })) }),
     commit: async ({ upserts, deletes, kv }) => {
       for (const u of upserts) rows.set(u.tbl + ':' + u.id, u.json);

@@ -1,16 +1,16 @@
-// Ajustes de la aplicación: idioma, tema, editor y acceso.
+// Ajustes de la aplicación: idioma, tema, editor, datos y sincronización.
 import { h, clear, icon } from '../dom.js';
 import { t, tn, LANGS, setLang, loadLang } from '../i18n.js';
-import { api } from '../api.js';
 import { session } from '../session.js';
 import { getPrefs, savePrefs, previewPrefs, resolvedTheme } from '../prefs.js';
 import { PALETTES, PALETTE_IDS, PALETTE_KEYS, DEFAULT_PALETTE, parseCustom, serializeCustom, contrast } from '../palettes.js';
-import { btn, pageHeader, toast, errorText, formDialog, confirmDialog } from '../ui.js';
+import { btn, pageHeader, toast, errorText } from '../ui.js';
 import { SETTINGS_SECTIONS, settingsSection } from '../settings-sections.js';
 import { DATE_FORMATS, NUMBER_FORMATS, sampleDate, sampleTime, sampleNumber } from '../text.js';
 import { isDesktopApp, isStoreApp, isNarrow } from '../platform.js';
 import { checkForUpdate, showUpdateBanner, selfUpdates } from '../update.js';
 import { syncSection } from './syncsettings.js';
+import { backupSection } from './backupsettings.js';
 import { navSlotChoices, NAV_SLOT_DEFAULTS, redrawNav } from '../shell.js';
 
 /**
@@ -84,41 +84,6 @@ export async function settingsPage({ el, params, query, refresh }) {
   // (o, en pantallas estrechas, en la lista de #/settings, a la que se vuelve con la flecha).
   const section = settingsSection(params.section);
 
-  // Cómo ve el servidor esta conexión, para poder comprobar la restricción a la red local.
-  // Solo se consulta en el apartado que lo muestra.
-  let net = null;
-  let storageOpen = false;
-  if (section === 'info') {
-    try {
-      net = await api.get('network');
-    } catch (err) {
-      net = null;
-    }
-    // Si el servidor web entrega storage/ directamente, esa carpeta queda fuera de la restricción.
-    try {
-      const res = await fetch('storage/acceso.txt', { cache: 'no-store' });
-      storageOpen = res.ok && (await res.text()).includes('creabel');
-    } catch (err) {
-      storageOpen = false;
-    }
-  }
-  const networkPanel = () => {
-    if (!net) return h('section.panel', h('p.muted', t('settings.infoUnavailable')));
-    const chain = Array.isArray(net.forwarded) ? net.forwarded : [];
-    const seen = t('settings.seenAs', { ip: chain.length ? chain.join(', ') : net.remote })
-      + (chain.length ? t('settings.viaProxy', { proxy: net.remote }) : '');
-    return h('section.panel',
-      h('h3', t('settings.network')),
-      h('p', t(net.local_only ? 'settings.localOn' : 'settings.localOff')),
-      net.local_only && Array.isArray(net.ranges) && net.ranges.length
-        ? h('p', t('settings.extraRanges', { ranges: net.ranges.join(', ') })) : null,
-      h('p.muted', seen),
-      net.software ? h('p.muted', t('settings.serverSoftware', { s: net.software, php: net.php || '—' })) : null,
-      net.local_only && net.proxy && !chain.length ? h('p.notice', t('settings.proxyBlind')) : null,
-      storageOpen ? h('p.notice', t('settings.storageOpen')) : null,
-      net.local_only ? h('p.muted', t('settings.localTest')) : null);
-  };
-
   const save = async (patch, redraw) => {
     try {
       // Un idioma nuevo se carga antes de aplicarlo (solo se baja el que se elige).
@@ -151,42 +116,6 @@ export async function settingsPage({ el, params, query, refresh }) {
     box.checked = !!prefs[key];
     box.addEventListener('change', () => save({ [key]: box.checked }));
     return h('label.form-check', box, h('span', label));
-  };
-
-  const changeAccess = async () => {
-    const usesPassword = session.mode === 'password';
-    const out = await formDialog({
-      title: t('settings.changePassword'),
-      fields: [
-        usesPassword ? { name: 'current', label: t('auth.currentPassword'), type: 'password', required: true, autocomplete: 'current-password' } : null,
-        { name: 'password', label: t('auth.newPassword'), type: 'password', required: true, autocomplete: 'new-password' },
-        { name: 'repeat', label: t('auth.repeatPassword'), type: 'password', required: true, autocomplete: 'new-password' },
-      ].filter(Boolean),
-    });
-    if (!out) return;
-    if (out.password !== out.repeat) return toast(t('auth.mismatch'), 'error');
-    try {
-      await api.post('auth/password', { current: out.current || '', password: out.password, mode: 'password' });
-      session.mode = 'password';
-      toast(t('settings.passwordChanged'), 'success');
-      refresh();
-    } catch (err) {
-      toast(errorText(err), 'error');
-    }
-  };
-
-  const removePassword = async () => {
-    if (!(await confirmDialog(t('settings.confirmNoPassword'), { danger: true, confirmLabel: t('settings.removePassword') }))) return;
-    const out = await formDialog({ title: t('settings.removePassword'), fields: [{ name: 'current', label: t('auth.currentPassword'), type: 'password', required: true, autocomplete: 'current-password' }] });
-    if (!out) return;
-    try {
-      await api.post('auth/password', { current: out.current, mode: 'none' });
-      session.mode = 'none';
-      toast(t('common.saved'), 'success');
-      refresh();
-    } catch (err) {
-      toast(errorText(err), 'error');
-    }
   };
 
   // ---------- Paleta de colores ----------
@@ -359,21 +288,16 @@ export async function settingsPage({ el, params, query, refresh }) {
         h('h3', t('settings.trash')),
         h('p.muted', t('settings.trashHint')),
         row(t('settings.trashDays'), range('trashDays', 1, 60, 1, (v) => tn('stats.days', Number(v))))),
+    ],
+
+    backup: () => [
+      ...backupSection(),
       h('section.panel',
-        h('h3', t('settings.backups')),
+        h('h3', t('backup.reminder')),
         h('p.muted', t('settings.backupsHint')),
         check('backupReminder', t('settings.backupReminder')),
         row(t('settings.backupReminderDays'), range('backupReminderDays', 1, 60, 1, (v) => tn('stats.days', Number(v))))),
     ],
-
-    security: () => [h('section.panel',
-      h('h3', t('settings.access')),
-      h('p.muted', t(session.mode === 'password' ? 'settings.accessPassword' : 'settings.accessNone')),
-      h('div.btn-row',
-        btn(t(session.mode === 'password' ? 'settings.changePassword' : 'settings.setPassword'), { icon: 'lock', onClick: changeAccess }),
-        session.mode === 'password' ? btn(t('settings.removePassword'), { kind: 'ghost', onClick: removePassword }) : null))],
-
-    info: () => [networkPanel()],
 
     sync: () => syncSection({ refresh, query }),
 

@@ -9,8 +9,8 @@ import { formatTimestamp } from '../text.js';
 import { btn, pageHeader, emptyState, confirmDialog, toast, errorText } from '../ui.js';
 import { ENTITY_TYPES, chapterKind } from '../model.js';
 
-const TYPE_LABEL = { chapter: 'chapters.singular', scene: 'scenes.singular', part: 'chapters.part', revision: 'revisions.title', task: 'task.singular', event: 'event.singular' };
-const TYPE_ICON = { chapter: 'book', scene: 'feather', part: 'folder', revision: 'history', task: 'flag', event: 'calendar' };
+const TYPE_LABEL = { chapter: 'chapters.singular', scene: 'scenes.singular', part: 'chapters.part', revision: 'revisions.title', task: 'task.singular', event: 'event.singular', secret: 'secret.singular' };
+const TYPE_ICON = { chapter: 'book', scene: 'feather', part: 'folder', revision: 'history', task: 'flag', event: 'calendar', secret: 'key' };
 
 const typeLabel = (type) => t(TYPE_LABEL[type] || (ENTITY_TYPES[type] ? type + '.singular' : 'trash.item'));
 const typeIcon = (type) => TYPE_ICON[type] || (ENTITY_TYPES[type] || {}).icon || 'note';

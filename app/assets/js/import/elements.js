@@ -7,21 +7,20 @@
 //    actualiza solo en lo que traiga el archivo. No se borra ni se duplica nada.
 //  - Antes de tocar nada se enseña un resumen y se pide confirmación.
 import { h } from '../dom.js';
-import { t, tn } from '../i18n.js';
-import es from '../i18n/es.js';
-import en from '../i18n/en.js';
+import { t, tn, trAll } from '../i18n.js';
 import { store } from '../store.js';
 import { htmlToText, textToHtml, sanitizeHtml, uid } from '../text.js';
 import { modal, btn, toast, errorText } from '../ui.js';
 import {
   displayName, entityCode, entityLabel, locationDescendants, validIds, ENTITY_TYPES, CHARACTER_SECTIONS, questionsFor, visibleTraits,
-  allScenesOrdered, chapterNumbers, chapterLabel, sceneHas, sceneLocationIds, allRelations, RELATION_TYPES, STRAND_LEVELS, STRAND_KINDS,
+  allScenesOrdered, chapterNumbers, chapterLabel, sceneHas, sceneLocationIds, allRelations, RELATION_TYPES, STRAND_LEVELS, STRAND_KINDS, kindsFor, sceneField, locationsData,
 } from '../model.js';
 import { traitKey } from '../traits.js';
 import { splitAliases } from '../mentions.js';
 import { clean, plain, detectOrder, defaultOrder, parseDate, parseClock } from '../dateparse.js';
 import { NOTE_COLORS, noteLinks, noteTags, linkName } from '../notes.js';
 import { columnsFor } from '../export/elements.js';
+import { loadVocabulary, labelSet, vocabulary, oneOf } from './vocabulary.js';
 import { openZip } from './unzip.js';
 import { readDraft } from './draft.js';
 import { parseCsv, decodeText, readXlsx, serialDate } from './timeline.js';
@@ -44,37 +43,52 @@ function contentName(dataUrl, mime) {
   }
 }
 
-const LINK_TYPES = ['character', 'location', 'object', 'group', 'custom', 'strand'];
-// Apartados de una ficha (columnas de varias líneas) y campo de la escena en el que se marca cada tipo.
+// Apartados de una ficha (columnas de varias líneas).
 const BLOCK_KEYS = ['traits', 'answers', 'events', 'appears', 'relations'];
-const SCENE_FIELD = { character: 'characters', location: 'locations', object: 'objects', group: 'groups', custom: 'custom', strand: 'strands' };
 const sameText = (a, b) => clean(a) === clean(b);
 const escapeHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-/** Rótulo (sin acentos) -> clave de columna, con los rótulos de los dos idiomas. */
+/**
+ * Rótulo (sin acentos) -> clave de columna, con los rótulos de todos los idiomas. Si coinciden,
+ * mandan los del idioma de la interfaz y, sobre todos, los campos que ha puesto el usuario.
+ */
 function labelIndex(cols) {
   const index = new Map();
-  for (const c of cols) {
-    const labels = c.i18n ? [es[c.i18n], en[c.i18n], c.label] : [c.label];
-    for (const label of labels) if (label) index.set(plain(label), c.key);
-  }
+  for (const c of cols) if (c.i18n) for (const label of trAll(c.i18n)) if (label && !index.has(plain(label))) index.set(plain(label), c.key);
+  for (const c of cols) if (c.i18n && c.label) index.set(plain(c.label), c.key);
+  for (const c of cols) if (!c.i18n && c.label) index.set(plain(c.label), c.key);
   for (const alias of ['id', 'identificador', 'identifier']) index.set(alias, 'code');
   // Los archivos de notas anteriores traían una columna «Grupo»: ahora son etiquetas.
   if (cols.some((c) => c.key === 'tags')) for (const alias of ['grupo', 'group', 'tags', 'etiquetas']) index.set(alias, 'tags');
   // Las fichas exportadas antes titulaban así el apartado de relaciones.
-  if (cols.some((c) => c.key === 'relations')) for (const label of [es['sheet.relations'], en['sheet.relations']]) if (label) index.set(plain(label), 'relations');
+  if (cols.some((c) => c.key === 'relations')) for (const label of trAll('sheet.relations')) if (!index.has(plain(label))) index.set(plain(label), 'relations');
   for (const alias of ['nombre', 'name', 'titulo', 'title']) if (!index.has(alias)) index.set(alias, 'name');
   for (const alias of ['descripcion', 'description', 'texto', 'text']) if (!index.has(alias)) index.set(alias, 'description');
   return index;
 }
 
-/** Rótulos (sin acentos) de unas claves de traducción, en los dos idiomas. */
-const labelSet = (keys) => new Set(keys.flatMap((k) => [es[k], en[k]]).filter(Boolean).map(plain));
-const BODY_TITLES = labelSet(['common.description', 'note.text', 'term.definition']);
-const TYPE_LABELS = labelSet(['character.singular', 'character.main', 'character.secondary', 'location.singular', 'object.singular', 'group.singular', 'note.singular', 'term.singular', 'custom.singular', 'strand.singular']);
-const SECONDARY_LABELS = new Set([...labelSet(['character.secondary']), 'secondary', 'secundario', 'secundaria']);
-/** «Terminado», «Done»… -> 0, 1 o 2 (undefined si no es un estado). */
-const statusOf = (text) => [0, 1, 2].find((n) => [es['status.' + n], en['status.' + n]].some((l) => plain(l) === plain(text)));
+/** Rótulos que se reconocen en el texto de una ficha, en todos los idiomas. */
+const words = vocabulary(() => ({
+  body: labelSet(['common.description', 'note.text', 'term.definition']),
+  types: labelSet(['character.singular', 'character.main', 'character.secondary', 'location.singular', 'object.singular', 'group.singular', 'note.singular', 'term.singular', 'custom.singular', 'strand.singular']),
+  character: labelSet(['character.singular']),
+  main: labelSet(['character.main'], ['main', 'principal']),
+  secondary: labelSet(['character.secondary'], ['secondary', 'secundario', 'secundaria']),
+  noLabel: labelSet(['mindmap.noLabel']),
+}));
+/** «Terminado», «Done», «Fertig»… -> 0, 1 o 2 (undefined si no es un estado). */
+const statusOf = (text) => oneOf(text, [0, 1, 2], (n) => ['status.' + n]);
+/** Una pregunta de la entrevista por su texto, en el idioma que sea. */
+const questionOf = (key, text) => {
+  const questions = questionsFor(key);
+  const found = questions.find((q) => plain(q.text) === plain(text));
+  if (found || !clean(text)) return found;
+  for (const list of trAll('questions.' + key)) {
+    const i = Array.isArray(list) ? list.findIndex((x) => plain(x) === plain(text)) : -1;
+    if (i >= 0) return questions.find((q) => q.k === 'q' + i);
+  }
+  return undefined;
+};
 
 // ---------- Fechas y líneas de los apartados ----------
 
@@ -129,7 +143,8 @@ function parseRelationLines(text) {
     const direction = DIR[m[1]] || 'in';
     const cut = rest.indexOf(': ');
     return cut > 0 ? { direction, relation: rest.slice(0, cut).trim(), with: rest.slice(cut + 2).trim() } : { direction, raw: rest };
-  }).filter((r) => r.raw || (r.relation && r.with));
+    // Una flecha de un mapa sin rótulo («→ (sin etiqueta): Emma») no es una relación de la ficha.
+  }).filter((r) => r.raw || (r.relation && r.with && !words().noLabel.has(plain(r.relation))));
 }
 
 /** «Pregunta :: respuesta», una por línea -> [{ question, answer }]. */
@@ -194,7 +209,7 @@ function fieldValue(value) {
 function sheetFields(data, cols) {
   const names = new Map(); // nombre normalizado -> clave de columna
   for (const [key, list] of Object.entries(FIELD_ALIASES)) for (const alias of list) names.set(alias, key);
-  for (const c of cols) for (const label of c.i18n ? [es[c.i18n], en[c.i18n]] : []) if (label && FIELD_ALIASES[c.key]) names.set(fieldKey(label), c.key);
+  for (const c of cols) for (const label of c.i18n ? trAll(c.i18n) : []) if (label && FIELD_ALIASES[c.key] && fieldKey(label) && !names.has(fieldKey(label))) names.set(fieldKey(label), c.key);
   const out = {};
   const scan = (obj, depth) => {
     for (const [name, value] of Object.entries(obj)) {
@@ -216,8 +231,8 @@ function rowFromJson(it, cols) {
   const joined = (value) => (Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : undefined);
   for (const key of ['aliases', 'members', 'tags', 'links']) if (joined(it[key]) !== undefined) values[key] = joined(it[key]);
   // El estado puede venir como { value, label }, como número o como texto.
-  const status = it.status && typeof it.status === 'object' ? (it.status.label !== undefined ? it.status.label : es['status.' + it.status.value]) : it.status;
-  if (status !== undefined && status !== null) values.status = typeof status === 'number' ? String(es['status.' + status] || '') : String(status);
+  const status = it.status && typeof it.status === 'object' ? (statusOf(it.status.label) !== undefined ? it.status.label : it.status.value) : it.status;
+  if (status !== undefined && status !== null) values.status = typeof status === 'number' ? ([0, 1, 2].includes(status) ? t('status.' + status) : '') : String(status);
   for (const [key, value] of Object.entries(sheetFields(it, cols))) values[key] = value;
   if (it.strand_kind !== undefined) values.strandKind = String(it.strand_kind || '');
   if (it.fields && typeof it.fields === 'object') for (const c of cols) if (c.key.startsWith('f:') && it.fields[c.label] !== undefined) values[c.key] = String(it.fields[c.label] || '');
@@ -318,8 +333,8 @@ function blockTitles(cols, type) {
   const index = labelIndex(cols);
   for (const [label, key] of index) if (BLOCK_KEYS.includes(key)) blocks.set(label, key);
   const sections = new Map(); // título -> clave de la sección (personajes principales)
-  if (type === 'character') for (const def of CHARACTER_SECTIONS) for (const label of [es['section.' + def.key], en['section.' + def.key]]) if (label) sections.set(plain(label), def.key);
-  return { blocks, sections, all: new Set([...BODY_TITLES, ...blocks.keys(), ...sections.keys()]) };
+  if (type === 'character') for (const def of CHARACTER_SECTIONS) for (const label of trAll('section.' + def.key)) if (label && !sections.has(plain(label))) sections.set(plain(label), def.key);
+  return { blocks, sections, all: new Set([...words().body, ...blocks.keys(), ...sections.keys()]) };
 }
 
 /** De la lista de líneas a las filas. */
@@ -344,7 +359,7 @@ function rowsFromOutline(items, cols, type) {
     if (it.h === 2) {
       const title = plain(it.text);
       qa = null;
-      if (BODY_TITLES.has(title)) { mode = 'text'; cur.text = []; cur.html = ''; cur.found = true; continue; } // lo que sigue es la descripción
+      if (words().body.has(title)) { mode = 'text'; cur.text = []; cur.html = ''; cur.found = true; continue; } // lo que sigue es la descripción
       if (blocks.has(title)) { mode = 'block'; block = blocks.get(title); cur.found = true; if (block === 'answers') cur.extra.answers = cur.extra.answers || []; continue; }
       // El título de una sección puede llevar su estado: «Aspecto físico · Terminado».
       const [base, state] = it.text.split(/\s+·\s+/);
@@ -370,8 +385,8 @@ function rowsFromOutline(items, cols, type) {
     }
     if (mode === 'fields') {
       if (!it.text) continue;
-      if (TYPE_LABELS.has(plain(it.text))) { // «Lugar», «Personaje secundario»…
-        if (type === 'character' && cur.values.kind === undefined && plain(it.text) !== plain(es['character.singular']) && plain(it.text) !== plain(en['character.singular'])) cur.values.kind = it.text;
+      if (words().types.has(plain(it.text))) { // «Lugar», «Personaje secundario»…
+        if (type === 'character' && cur.values.kind === undefined && !words().character.has(plain(it.text))) cur.values.kind = it.text;
         continue;
       }
       const field = /^([^:]{1,60}):\s*(.*)$/.exec(it.text);
@@ -403,7 +418,7 @@ function rowsFromOutline(items, cols, type) {
     if (mode === 'section') {
       // Sección de un personaje principal: una pregunta de la entrevista (reconocida por su
       // texto) abre una respuesta; sin preguntas, es texto libre.
-      const known = !!it.text && questionsFor(sec.key).some((q) => plain(q.text) === plain(it.text));
+      const known = !!it.text && !!questionOf(sec.key, it.text);
       if (known) { qa = { question: it.text, answer: '', answer_html: '' }; sec.answers.push(qa); continue; }
       if (qa) { qa.answer += (qa.answer || !it.text ? '\n' : '') + it.text; if (it.html !== undefined) qa.answer_html += it.html; } else { sec.text.push(it.text); if (it.html !== undefined) sec.html += it.html; }
     }
@@ -428,6 +443,7 @@ function rowsFromOutline(items, cols, type) {
  * en una ficha concreta (se admite entonces el texto de una ficha sin datos reconocibles).
  */
 export async function readElementsFile(file, type, ct, single = false) {
+  await loadVocabulary();
   const cols = columnsFor(type, ct);
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
@@ -484,7 +500,7 @@ function planExtras(e, extra, type, unknown, shared) {
       if (Array.isArray(s.answers) && (s.answers.length || !(s.html || s.text))) {
         const answers = { ...(now.answers || {}) };
         for (const a of s.answers) {
-          const q = questionsFor(def.key).find((x) => plain(x.text) === plain(a.question));
+          const q = questionOf(def.key, a.question);
           const html = a.answer_html ? sanitizeHtml(String(a.answer_html)) : textToHtml(String(a.answer || '').trim());
           if (q && htmlToText(html) && !sameText(htmlToText(html), htmlToText(answers[q.k] || ''))) answers[q.k] = html;
         }
@@ -531,7 +547,7 @@ function planExtras(e, extra, type, unknown, shared) {
   }
 
   // «Aparece en»: se marca la ficha en las escenas que se reconozcan por su nombre (y su capítulo).
-  if (extra.appears && SCENE_FIELD[type]) {
+  if (extra.appears && sceneField(type)) {
     const numbers = chapterNumbers();
     const scenes = allScenesOrdered();
     for (const a of extra.appears) {
@@ -638,11 +654,10 @@ async function applyExtras(e, ex) {
     if (!event) ev.slot.entity = await store.create('event', { name: ev.slot.title, data: { time: ev.slot.time, description: ev.slot.description, targets: [e.id] } });
     else if (!validIds(event.data.targets).includes(e.id)) await store.patchData(event.id, { targets: [...validIds(event.data.targets), e.id] });
   }
-  const field = SCENE_FIELD[e.type];
+  const field = sceneField(e.type);
   for (const scene of ex.scenes) {
     if (e.type === 'location') {
-      const ids = [...sceneLocationIds(scene), e.id];
-      await store.patchData(scene.id, { locations: ids, locationId: ids[0] });
+      await store.patchData(scene.id, locationsData([...sceneLocationIds(scene), e.id]));
     } else await store.patchData(scene.id, { [field]: [...validIds(scene.data[field]), e.id] });
   }
   for (const r of ex.relations) {
@@ -668,12 +683,15 @@ export function planElementsImport(type, rows, ct, { target = null, bound = null
   // Lo que el propio archivo va a crear no es «desconocido»: se enlaza en la segunda pasada.
   const incoming = new Set(rows.map((r) => plain(clean(r.values.name))).filter(Boolean));
   const mine = store.list(type).filter((e) => type !== 'custom' || e.data.kind === (ct && ct.id));
-  const byCode = new Map(mine.filter((e) => entityCode(e)).map((e) => [plain(entityCode(e)), e]));
+  // El identificador lleva la inicial del tipo en el idioma de quien exportó («PE-003», «F-003»).
+  const prefixes = labelSet(['code.' + type]);
+  const codeNumber = (code) => { const m = /^(\p{L}{1,3})-0*(\d+)$/u.exec(plain(code)); return m && prefixes.has(m[1]) ? Number(m[2]) : 0; };
+  const byCode = new Map(mine.filter((e) => entityCode(e)).map((e) => [e.data.num, e]));
   const byName = new Map(mine.map((e) => [plain(e.name), e]));
   const nameIndex = (types) => new Map(types.flatMap((ty) => store.list(ty).map((e) => [plain(displayName(e)), e])));
   const characters = nameIndex(['character']);
   const places = nameIndex(['location']);
-  const linkable = nameIndex(LINK_TYPES);
+  const linkable = nameIndex(kindsFor('noteLink'));
   // Una nota también se enlaza con capítulos y escenas, que se exportan con su nombre completo.
   for (const e of [...store.list('chapter'), ...store.list('scene')]) linkable.set(plain(linkName(e)), e);
   const unknown = (name) => { if (!incoming.has(plain(name)) && !plan.unknown.some((x) => plain(x) === plain(name))) plan.unknown.push(name); };
@@ -689,8 +707,8 @@ export function planElementsImport(type, rows, ct, { target = null, bound = null
   /** «Trama principal», «main»… -> el valor que se guarda (o undefined si no se reconoce). */
   const choiceOf = (text, values, prefixes) => {
     if (!clean(text)) return '';
-    const is = (v) => [v, ...prefixes.flatMap((p) => [es[p + v], en[p + v]])].some((l) => l && plain(l) === plain(text));
-    return is('none') ? '' : values.find(is);
+    const value = oneOf(text, ['none', ...values], (v) => prefixes.map((p) => p + v), (v) => [v]);
+    return value === 'none' ? '' : value;
   };
   const order = detectOrder(rows.flatMap((r) => [r.values.birth, r.values.death]).filter(Boolean));
   const dateOf = (text) => {
@@ -713,13 +731,13 @@ export function planElementsImport(type, rows, ct, { target = null, bound = null
     if (!name) { plan.invalid++; continue; }
     // En una tabla, el texto de un personaje principal trae sus secciones con «## Título».
     if (type === 'character' && typeof v.description === 'string' && /^##\s+\S/m.test(v.description) && !(extraIn.sections && extraIn.sections.length)) {
-      const [parsed] = rowsFromOutline([{ h: 1, text: name }, { h: 2, text: es['common.description'] }, ...listTextOutline(v.description).map((x) => (x.h === 1 ? { h: 0, text: '# ' + x.text } : x))], [], type);
+      const [parsed] = rowsFromOutline([{ h: 1, text: name }, { h: 2, text: t('common.description') }, ...listTextOutline(v.description).map((x) => (x.h === 1 ? { h: 0, text: '# ' + x.text } : x))], [], type);
       if (parsed.extra.sections) {
         extraIn.sections = parsed.extra.sections;
         if (parsed.values.description) v.description = parsed.values.description; else delete v.description;
       }
     }
-    let e = target || (bound ? bound.get(row) : (v.code && byCode.get(plain(v.code))) || byName.get(plain(name))) || null;
+    let e = target || (bound ? bound.get(row) : (v.code && byCode.get(codeNumber(v.code))) || byName.get(plain(name))) || null;
     if (e && used.has(e.id)) e = null; // dos filas no pueden ser el mismo elemento
     if (e) { used.add(e.id); plan.bound.set(row, e); }
     // La ficha completa lleva de título el nombre con su detalle («Sala, Nave, País»): no es un nombre nuevo.
@@ -736,7 +754,8 @@ export function planElementsImport(type, rows, ct, { target = null, bound = null
       switch (key) {
         case 'code': case 'name': break;
         case 'kind': {
-          const kind = SECONDARY_LABELS.has(plain(text)) ? 'secondary' : clean(text) ? 'main' : null;
+          // Lo que no se reconoce no cambia a un personaje que ya existe.
+          const kind = words().secondary.has(plain(text)) ? 'secondary' : words().main.has(plain(text)) || (clean(text) && !e) ? 'main' : null;
           if (kind && kind !== (e ? d.kind || 'main' : null)) set('kind', kind);
           break;
         }
@@ -779,7 +798,7 @@ export function planElementsImport(type, rows, ct, { target = null, bound = null
         }
         case 'color': {
           const value = clean(text).toLowerCase();
-          const hex = /^#[0-9a-f]{6}$/.test(value) ? value : (NOTE_COLORS.find(([k]) => [es['note.color.' + k], en['note.color.' + k]].some((l) => plain(l) === plain(text))) || [])[1];
+          const hex = /^#[0-9a-f]{6}$/.test(value) ? value : (NOTE_COLORS.find(([k]) => k === oneOf(text, NOTE_COLORS.map(([key]) => key), (c) => ['note.color.' + c])) || [])[1];
           if (hex !== undefined ? hex !== (d.color || '') : !value && d.color) set('color', hex || '');
           break;
         }
@@ -865,7 +884,8 @@ export async function importElements(file, type, ct, { target = null } = {}) {
   try {
     let rows = await readElementsFile(file, type, ct, !!target);
     if (target && rows.length > 1) {
-      const mine = rows.find((r) => r.values.code && plain(r.values.code) === plain(entityCode(target)))
+      const num = (code) => (/-0*(\d+)$/.exec(String(code || '')) || [])[1];
+      const mine = rows.find((r) => num(r.values.code) && num(r.values.code) === num(entityCode(target)))
         || rows.find((r) => plain(r.values.name) === plain(target.name));
       if (!mine) { toast(t('io.importNotThis', { name: displayName(target) }), 'error', 8000); return false; }
       rows = [mine];

@@ -2,11 +2,12 @@
 // del proyecto por su nombre (o sus otros nombres) y mantiene al día las etiquetas de la escena.
 import { store } from './store.js';
 import { htmlToText } from './text.js';
-import { validIds, sceneLocationIds } from './model.js';
+import { validIds, sceneLocationIds, sceneField, locationsData } from './model.js';
 import { styleSheet, fold } from './style.js';
 
 const DETECT_TYPES = ['character', 'location', 'object', 'group'];
-const LIST_FIELDS = { character: 'characters', object: 'objects', group: 'groups' };
+// Los lugares van aparte: de ellos la detección solo propone uno (ver computeAutoTags).
+const LIST_FIELDS = Object.fromEntries(['character', 'object', 'group'].map((type) => [type, sceneField(type)]));
 
 // Artículos y tratamientos: los del idioma de la novela (su hoja de revisión, style/<idioma>.js)
 // y, siempre, los del español y el inglés.
@@ -163,8 +164,7 @@ export function computeAutoTags(scene, found) {
       .sort((a, b) => found.counts.get(b.id) - found.counts.get(a.id) || found.firstPos.get(a.id) - found.firstPos.get(b.id))[0];
     locations = best ? [best.id] : [];
     if (locations.join() !== stored.join()) {
-      patch.locations = locations;
-      patch.locationId = locations[0] || null;
+      Object.assign(patch, locationsData(locations));
       if (best) auto.add(best.id);
     }
   }

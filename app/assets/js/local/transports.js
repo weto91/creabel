@@ -4,9 +4,13 @@
 //   put(path, bytes) → crea las carpetas que falten
 //   del(path)
 //   check()          → comprueba que se puede leer y escribir (para «Probar conexión»)
+// «No existe» y «no se ha podido leer» son cosas distintas: lo segundo es siempre un error. Si
+// un fallo de lectura se diera por carpeta vacía, parecería que el destino ha perdido los datos.
 import { tauri } from '../platform.js';
 
 const dec = new TextDecoder();
+/** Final del nombre de un archivo que aún se está escribiendo (el mismo que usa hub.rs). */
+const PARTIAL = '.parcial';
 
 function httpError(status, what) {
   const err = new Error(`${what}: ${status}`);
@@ -137,21 +141,35 @@ export function folderTransport(root) {
   if (!fs) throw Object.assign(new Error('Sin acceso a los archivos'), { code: 'sync_unavailable' });
   const baseDir = fs.BaseDirectory.AppLocalData;
   const full = (path) => [root, ...path.split('/').filter(Boolean)].join('/');
+  const exists = (path) => fs.exists(full(path), { baseDir });
+  /** Lee algo que puede no estar: `none` si no existe; si existe y no se puede leer, un error. */
+  const read = async (path, none, fn) => {
+    if (!(await exists(path))) return none;
+    try {
+      return await fn(full(path));
+    } catch (err) {
+      if (!(await exists(path))) return none; // se ha borrado mientras tanto
+      throw Object.assign(new Error(`${path}: ${String((err && err.message) || err)}`), { code: 'sync_folder' });
+    }
+  };
   return {
-    async list(dir) {
-      try {
-        return (await fs.readDir(full(dir), { baseDir })).map((e) => ({ name: e.name, dir: !!e.isDirectory }));
-      } catch (err) {
-        return [];
-      }
-    },
-    async get(path) {
-      try { return await fs.readFile(full(path), { baseDir }); } catch (err) { return null; }
-    },
+    list: (dir) => read(dir, [], async (path) => (await fs.readDir(path, { baseDir }))
+      .filter((e) => !e.name.endsWith(PARTIAL))
+      .map((e) => ({ name: e.name, dir: !!e.isDirectory }))),
+    get: (path) => read(path, null, (p) => fs.readFile(p, { baseDir })),
     async put(path, bytes) {
-      const parent = full(path).split('/').slice(0, -1).join('/');
-      await fs.mkdir(parent, { baseDir, recursive: true });
-      await fs.writeFile(full(path), bytes, { baseDir });
+      const target = full(path);
+      await fs.mkdir(target.split('/').slice(0, -1).join('/'), { baseDir, recursive: true });
+      // Como en hub.rs: se escribe aparte y se cambia de nombre al final, para que el dispositivo
+      // que esté leyendo la carpeta en ese momento no encuentre nunca un archivo a medias.
+      const tmp = target + PARTIAL;
+      try {
+        await fs.writeFile(tmp, bytes, { baseDir });
+        await fs.rename(tmp, target, { oldPathBaseDir: baseDir, newPathBaseDir: baseDir });
+      } catch (err) {
+        await fs.writeFile(target, bytes, { baseDir });
+        try { await fs.remove(tmp, { baseDir }); } catch (e) { /* no llegó a crearse */ }
+      }
     },
     async del(path) {
       try { await fs.remove(full(path), { baseDir, recursive: true }); } catch (err) { /* ya no estaba */ }

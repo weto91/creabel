@@ -29,22 +29,40 @@ export const CHARACTER_SECTIONS = [
 export const POV_TYPES = ['first_major', 'first_minor', 'second', 'third_limited', 'third_omniscient', 'third_objective'];
 export const POV_WITH_CHARACTER = new Set(['first_major', 'first_minor', 'third_limited']);
 
-/** Tipos gestionados por las páginas genéricas de lista y ficha. */
+/**
+ * Tipos de ficha y qué se puede hacer con cada uno. Quien necesite «los tipos que…» los pide aquí
+ * (kindsFor), en vez de llevar su propia lista. Además de lo que se ve:
+ *  - sceneField: el campo de la escena en el que se marca;
+ *  - status: lleva estado (por hacer, en curso, terminado);
+ *  - noteLink: se le enlazan notas; refLink: se le vincula documentación. Su ficha enseña el panel
+ *    y el selector tiene que ofrecerlo.
+ */
 export const ENTITY_TYPES = {
-  character: { route: 'characters', icon: 'user', images: true, events: true, sceneField: 'characters', aliases: true, role: true },
-  location: { route: 'locations', icon: 'pin', fields: ['nation', 'state', 'city'], images: true, events: true, sceneField: 'locations', aliases: true, questions: true },
-  object: { route: 'objects', icon: 'box', images: true, events: true, sceneField: 'objects', aliases: true, role: true },
-  group: { route: 'groups', icon: 'group', color: true, members: true, images: true, events: true, sceneField: 'groups', aliases: true },
-  note: { route: 'notes', icon: 'note', images: true },
-  term: { route: 'dictionary', icon: 'dictionary', aliases: true, alphabetical: true },
-  reference: { route: 'library', icon: 'paperclip' },
-  strand: { route: 'strands', listRoute: 'architecture', icon: 'layers', sceneField: 'strands' },
-  mindmap: { route: 'relationships', icon: 'share' },
+  character: { route: 'characters', icon: 'user', images: true, events: true, sceneField: 'characters', aliases: true, role: true, status: true, noteLink: true, refLink: true },
+  location: { route: 'locations', icon: 'pin', fields: ['nation', 'state', 'city'], images: true, events: true, sceneField: 'locations', aliases: true, questions: true, status: true, noteLink: true, refLink: true },
+  object: { route: 'objects', icon: 'box', images: true, events: true, sceneField: 'objects', aliases: true, role: true, status: true, noteLink: true, refLink: true },
+  group: { route: 'groups', icon: 'group', color: true, members: true, images: true, events: true, sceneField: 'groups', aliases: true, noteLink: true, refLink: true },
   // Fichas de los tipos que define el usuario (naves, tecnologías…): todas en una página.
-  custom: { route: 'custom', icon: 'grid', images: true, sceneField: 'custom' },
+  custom: { route: 'custom', icon: 'grid', images: true, sceneField: 'custom', status: true, noteLink: true, refLink: true },
+  strand: { route: 'strands', listRoute: 'architecture', icon: 'layers', sceneField: 'strands', status: true, noteLink: true, refLink: true },
+  note: { route: 'notes', icon: 'note', images: true, refLink: true },
+  term: { route: 'dictionary', icon: 'dictionary', aliases: true, alphabetical: true, refLink: true },
+  reference: { route: 'library', icon: 'paperclip', status: true },
+  mindmap: { route: 'relationships', icon: 'share' },
   // Planos con chinchetas; se listan dentro de Lugares.
-  plan: { route: 'plans', listRoute: 'locations', icon: 'map' },
+  plan: { route: 'plans', listRoute: 'locations', icon: 'map', status: true },
 };
+
+/** Los tipos de ficha que tienen algo: kindsFor('noteLink'). */
+export const kindsFor = (what) => Object.keys(ENTITY_TYPES).filter((type) => ENTITY_TYPES[type][what]);
+export const hasStatus = (type) => !!(ENTITY_TYPES[type] || {}).status;
+/** El campo de la escena en el que se marca un tipo de ficha ('' si no se marca). */
+export const sceneField = (type) => (ENTITY_TYPES[type] || {}).sceneField || '';
+
+/** Nombre del grupo de una ficha en los selectores: el de su tipo (o, en una propia, el que le puso el usuario). */
+export function kindGroup(e) {
+  return e.type === 'custom' ? (customType(e) || {}).name || t('custom.plural') : t(e.type + '.plural');
+}
 
 // ---------- Fichas propias ----------
 // Los tipos los define el usuario y se guardan en los datos del proyecto
@@ -237,8 +255,34 @@ export function entityLabel(e) {
   return e.type === 'location' ? locationLabel(e) : displayName(e);
 }
 
-// Claves de los datos de una ficha que no son texto para el usuario (valores internos).
-const SEARCH_SKIP = new Set(['id', 'key', 'kind', 'mode', 'level', 'color', 'num', 'from', 'to', 'x', 'y', 'traitsHidden']);
+// Qué hay escrito por el usuario en los datos de un elemento. Lo demás son valores internos
+// (identificadores, fechas, «main», «free», «reader», colores…), que no se buscan ni, sobre todo,
+// se reemplazan: una clave nueva no cuenta como texto mientras no se añada aquí.
+const TEXT_KEYS = new Set([
+  'role', 'aliases', 'nation', 'state', 'city', 'traitsManual', 'traitsAuto', 'free', // fichas
+  'label', 'mine', // relaciones (en las fichas y en los mapas)
+  'description', 'summary', 'reason', 'notes', 'tags', 'group', // eventos, secretos, capítulos y notas
+  'url', 'source', 'quote', // documentación y pendientes
+]);
+const TEXT_MAPS = new Set(['answers', 'values']); // aquí las claves son identificadores: todo lo de dentro es texto
+
+/** Copia de los datos de un elemento con `fn` aplicada a cada texto escrito por el usuario. */
+export function mapTexts(data, fn) {
+  const walk = (value, key, all) => {
+    if (typeof value === 'string') return (all || TEXT_KEYS.has(key)) && value.trim() ? fn(value) : value;
+    if (Array.isArray(value)) return value.map((v) => walk(v, key, all));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v, k, all || TEXT_MAPS.has(k))]));
+    return value;
+  };
+  return walk(data || {}, '', false);
+}
+
+/** Los textos escritos por el usuario en los datos de un elemento (sin formato). */
+export function textsOf(data) {
+  const out = [];
+  mapTexts(data, (text) => { out.push(text.includes('<') ? htmlToText(text) : text); return text; });
+  return out;
+}
 
 /**
  * Todo el texto de una ficha en el que tiene sentido buscar: nombre, identificador,
@@ -250,17 +294,15 @@ export function searchText(e) {
   const out = [e.name || '', entityCode(e), htmlToText(e.body || '')];
   // Las relaciones de la ficha cuentan por el nombre del otro: buscar «Marcos» encuentra a su hijo.
   for (const r of sheetRelations(e)) out.push(r.other.name || '');
+  out.push(...textsOf(e.data));
+  // Las fechas también se buscan en una lista («2034»), y lo que apunta a otra ficha, por su nombre.
   const walk = (value, depth) => {
     if (value == null || depth > 5) return;
     if (typeof value === 'string') {
-      if (/^#[0-9a-f]{3,8}$/i.test(value)) return;
       const other = /^[a-z0-9]{8,32}$/.test(value) ? store.get(value) : null;
-      if (other) { if (other.id !== e.id) out.push(other.name || ''); return; }
-      out.push(value.indexOf('<') === -1 ? value : htmlToText(value));
-    } else if (Array.isArray(value)) {
-      for (const item of value) walk(item, depth + 1);
+      if (other) { if (other.id !== e.id) out.push(other.name || ''); } else if (/^\d{1,6}-\d{2}-\d{2}/.test(value)) out.push(value);
     } else if (typeof value === 'object') {
-      for (const [key, item] of Object.entries(value)) if (!SEARCH_SKIP.has(key)) walk(item, depth + 1);
+      for (const item of Object.values(value)) walk(item, depth + 1);
     }
   };
   walk(e.data, 0);
@@ -335,18 +377,33 @@ export function sceneLocations(scene) {
   return sceneLocationIds(scene).map((id) => store.get(id));
 }
 
+/** Los datos con los que se guardan los lugares de una escena. */
+export const locationsData = (ids) => ({ locations: ids, locationId: ids[0] || null });
+
+/**
+ * Quien narra una escena, o null. Solo cuenta si su punto de vista es el de un personaje: al
+ * pasar a otro (omnisciente…) el elegido se recuerda, por si se vuelve, pero no está en la escena.
+ */
+export function sceneNarrator(scene) {
+  const pov = scene.data.pov;
+  return (pov && POV_WITH_CHARACTER.has(pov.type) && store.get(pov.characterId)) || null;
+}
+
+/** Personajes presentes en una escena: los marcados y quien la narra. */
+export function scenePeople(scene) {
+  const people = new Set(validIds(scene.data.characters).map((id) => store.get(id)));
+  const narrator = sceneNarrator(scene);
+  if (narrator) people.add(narrator);
+  return [...people];
+}
+
+/** ¿Está este elemento en la escena? */
 export function sceneHas(scene, entity) {
-  const d = scene.data;
-  switch (entity.type) {
-    case 'character': return validIds(d.characters).includes(entity.id) || (d.pov && d.pov.characterId === entity.id);
-    // Un lugar «tiene» también las escenas que ocurren en lo que hay dentro de él.
-    case 'location': return sceneLocationIds(scene).some((id) => id === entity.id || locationAncestors(store.get(id)).includes(entity));
-    case 'custom': return validIds(d.custom).includes(entity.id);
-    case 'object': return validIds(d.objects).includes(entity.id);
-    case 'strand': return validIds(d.strands).includes(entity.id);
-    case 'group': return validIds(d.groups).includes(entity.id);
-    default: return false;
-  }
+  if (entity.type === 'character') return scenePeople(scene).includes(entity);
+  // Un lugar «tiene» también las escenas que ocurren en lo que hay dentro de él.
+  if (entity.type === 'location') return sceneLocationIds(scene).some((id) => id === entity.id || locationAncestors(store.get(id)).includes(entity));
+  const field = sceneField(entity.type);
+  return !!field && validIds(scene.data[field]).includes(entity.id);
 }
 
 export function scenesReferencing(entity) {
@@ -356,7 +413,7 @@ export function scenesReferencing(entity) {
 export function povLabel(scene) {
   const pov = scene.data.pov;
   if (!pov || !pov.type) return '';
-  const who = POV_WITH_CHARACTER.has(pov.type) && store.get(pov.characterId);
+  const who = sceneNarrator(scene);
   return t('pov.' + pov.type) + (who ? ` (${displayName(who)})` : '');
 }
 
@@ -709,17 +766,10 @@ export function entityCode(e) {
 }
 
 const codeCounters = () => ({ ...(((store.project || {}).data || {}).codeNext || {}) });
-let saveCountersTimer = null;
 
 /** Apunta en el proyecto el siguiente número libre (se guarda poco después, de una vez). */
 function rememberCounters(counters) {
-  const project = store.project;
-  project.data = { ...(project.data || {}), codeNext: counters };
-  clearTimeout(saveCountersTimer);
-  saveCountersTimer = setTimeout(() => {
-    if (store.project !== project) return;
-    store.patchProjectData({ codeNext: project.data.codeNext }).catch((err) => console.error(err));
-  }, 1500);
+  store.patchProjectData({ codeNext: counters }, 1500);
 }
 
 // Al crear un elemento de estos tipos se le da su número.

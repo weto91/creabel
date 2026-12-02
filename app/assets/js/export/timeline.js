@@ -3,7 +3,8 @@
 // cronológico): [{ time, kind, type, title, chapter, elements: [{ type, name }], description, span }].
 import { t, tn } from '../i18n.js';
 import { store } from '../store.js';
-import { formatDate, formatClock, formatNumber, parseLocal, downloadBlob, slugify } from '../text.js';
+import { formatDate, formatClock, formatNumber, parseLocal, slugify } from '../text.js';
+import { saveFile } from '../savefile.js';
 import { formDialog, toast, errorText } from '../ui.js';
 import { toDocx } from './formats.js';
 import { toXlsx } from './xlsx.js';
@@ -115,8 +116,7 @@ export async function exportTimelineDialog(entries, meta = {}) {
   if (!choice) return;
   try {
     const base = `${slugify(store.project.name)}-${slugify(t('nav.timeline'))}`;
-    downloadBlob(buildTimelineFile(choice.format, entries, meta), `${base}.${choice.format}`);
-    toast(t('export.done'), 'success');
+    await saveFile(buildTimelineFile(choice.format, entries, meta), `${base}.${choice.format}`);
   } catch (err) {
     console.error(err);
     toast(errorText(err), 'error', 6000);

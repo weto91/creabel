@@ -11,7 +11,7 @@ import { bookStats } from '../stats.js';
 import { drawWriting, drawBook } from './stats.js';
 import {
   chaptersOrdered, chapterNumbers, chapterLabel, chapterKind, chapterWords, scenesOf, sceneHas,
-  entityLabel, entityHref, displayName, locationLabel, povLabel, POV_WITH_CHARACTER, sceneLocations, locationDetail, sceneDuration,
+  entityLabel, entityHref, displayName, locationLabel, povLabel, sceneNarrator, sceneLocations, locationDetail, sceneDuration,
 } from '../model.js';
 
 // Pestañas de la sección. «Mi escritura» y «El libro» eran la antigua sección «Estadísticas»
@@ -68,9 +68,9 @@ export async function analysisPage({ el, pid, query }) {
       for (const s of scenesOf(c.id)) {
         const pov = s.data.pov;
         if (!pov || !pov.type) continue;
-        const who = POV_WITH_CHARACTER.has(pov.type) && store.get(pov.characterId) ? pov.characterId : '';
+        const who = (sceneNarrator(s) || {}).id || '';
         const key = pov.type + '|' + who;
-        if (!keys.has(key)) keys.set(key, { label: povLabel(s), test: (x) => x.data.pov && x.data.pov.type === pov.type && ((POV_WITH_CHARACTER.has(pov.type) && store.get(x.data.pov.characterId) ? x.data.pov.characterId : '') === who) });
+        if (!keys.has(key)) keys.set(key, { label: povLabel(s), test: (x) => x.data.pov && x.data.pov.type === pov.type && ((sceneNarrator(x) || {}).id || '') === who });
       }
     }
     matrix([...keys.values()]);

@@ -123,7 +123,6 @@ export async function outlinePage({ el, pid }) {
       // Al borrar una parte sus capítulos no se pierden: pasan a «sin parte».
       if (e.type === 'part') for (const c of chaptersIn(e.id)) await store.update(c.id, { parent_id: null });
       await store.remove(e.id);
-      store.logWordsSoon();
       const next = list[index + 1] || list[index - 1];
       focusId = next && store.get(next.e.id) ? next.e.id : null;
     });

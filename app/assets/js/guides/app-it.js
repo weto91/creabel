@@ -572,7 +572,8 @@ export default [
         ['dossier-del-progetto.docx', 'Tutto il materiale di lavoro in un documento.'],
       ] },
       { p: 'Il libro, le schede e il dossier servono a poter leggere il tuo lavoro senza Creabel; per ripristinare bastano il JSON e gli allegati. Non sono inclusi ciò che si trova nel [[data#trash|cestino]] né le preferenze dell’applicazione (tema, lingua, avvisi), che non appartengono al progetto.' },
-      { tip: 'Su Windows, ciò che esporti (copie di sicurezza, Word, EPUB…) viene salvato nella cartella Download: un avviso ne indica il nome e ha un pulsante per mostrarlo nella sua cartella.' },
+      { tip: 'Su Windows, ciò che esporti (copie di sicurezza, Word, EPUB…) viene salvato nella cartella Download: un avviso ne indica il nome e ha un pulsante per mostrarlo nella sua cartella. Su Android, Creabel chiede dove salvarlo: sul telefono, su una scheda o nel cloud.' },
+      { p: 'In **Impostazioni → Backup** puoi copiare tutti i progetti insieme, scegliere dove e attivare i **backup automatici**: ogni quanto, quanti conservarne e in quale posto. Va bene una cartella (un disco, una chiavetta USB, un’unità di rete o quella di un cloud) o un server WebDAV (un NAS, Nextcloud…). Si fanno con Creabel aperta e solo di ciò che è cambiato; lì si vede anche quando è stato l’ultimo e se qualcosa non è riuscito. Quelli dei progetti non aperti contengono tutto il necessario per ripristinarli, ma non i documenti di lettura.' },
       { h: 'Ripristinare un backup', id: 'restore' },
       { steps: [
         'In «I tuoi progetti», premi «Importa backup».',

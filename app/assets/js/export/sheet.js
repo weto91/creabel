@@ -5,7 +5,8 @@
 import { store } from '../store.js';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { blobToDataUrl, downloadBlob, slugify } from '../text.js';
+import { blobToDataUrl, slugify } from '../text.js';
+import { saveFile } from '../savefile.js';
 import { formDialog, toast, errorText } from '../ui.js';
 import { entityLabel, characterSegments, customType } from '../model.js';
 import { IO_TYPES, buildElementsFile, columnsFor, elementBlocks, elementData } from './elements.js';
@@ -63,16 +64,15 @@ export async function exportEntityDialog(e) {
     const base = slugify(entityLabel(e));
     if (choice.format === 'json') {
       const data = await buildSheetJson(e);
-      downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${base}.json`);
+      await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${base}.json`);
     } else if (choice.format === 'xlsx' || choice.format === 'csv') {
-      downloadBlob(buildElementsFile(choice.format, e.type, [e], ctOf(e)), `${base}.${choice.format}`);
+      await saveFile(buildElementsFile(choice.format, e.type, [e], ctOf(e)), `${base}.${choice.format}`);
     } else {
       const blocks = buildSheetBlocks(e);
       const opts = { title: entityLabel(e), author: store.project.author, lang: store.project.language, font: 'serif', size: 12, indent: false };
       const blob = { txt: toTxt, docx: toDocx, html: toHtml }[choice.format](blocks, opts);
-      downloadBlob(blob, `${base}.${choice.format}`);
+      await saveFile(blob, `${base}.${choice.format}`);
     }
-    toast(t('export.done'), 'success');
   } catch (err) {
     console.error(err);
     toast(errorText(err), 'error', 6000);

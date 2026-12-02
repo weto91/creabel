@@ -4,6 +4,7 @@ import { isApp, isSecondaryWindow, tauri, appVersion, routeExternalLinks } from 
 import { initWindows, flushOtherWindows, sayGoodbye, initialRoute } from './windows.js';
 import { startUpdateChecks } from './update.js';
 import { startAutoSync } from './local/syncer.js';
+import { startAutoBackups } from './autobackup.js';
 import { setLang, loadLang } from './i18n.js';
 import { initLocalPrefs, loadPrefs, getPrefs } from './prefs.js';
 import { store } from './store.js';
@@ -12,7 +13,7 @@ import { setRoutes, startRouter, refresh } from './router.js';
 import { h } from './dom.js';
 import { t } from './i18n.js';
 import { btn, toast } from './ui.js';
-import { authFlow, loginOverlay, fatalScreen } from './pages/auth.js';
+import { fatalScreen } from './pages/fatal.js';
 import { projectsPage } from './pages/projects.js';
 import { homePage } from './pages/home.js';
 import { bookPage } from './pages/book.js';
@@ -141,38 +142,22 @@ async function boot() {
   initLocalPrefs();
   setLang(await loadLang(getPrefs().lang));
   routeExternalLinks();
-  await initApi();
+  try {
+    await initApi();
+    await api.get('settings'); // que los datos (o, en otra ventana, la principal) respondan
+  } catch (err) {
+    console.error(err);
+    fatalScreen(err);
+    return;
+  }
   // Una ventana abierta con «Abrir en una ventana nueva» empieza en la página que se pidió.
   const route = initialRoute();
   if (route && !location.hash.replace(/^#\/?/, '')) history.replaceState(null, '', location.pathname + location.search + route);
 
-  let status;
-  try {
-    status = await api.get('auth/status');
-  } catch (err) {
-    fatalScreen(err);
-    return;
-  }
-  session.mode = status.mode;
-  session.version = status.version || '';
-  // En la aplicación, la versión es la del instalador («0.1.0»).
-  if (isApp) session.version = (await appVersion()) || session.version;
-  if (!status.authenticated) await authFlow(status);
-  if (!session.mode) session.mode = 'password';
+  if (isApp) session.version = await appVersion();
 
   await loadPrefs();
   setLang(await loadLang(getPrefs().lang));
-
-  // Si la sesión caduca mientras se trabaja, se pide la contraseña sin salir de la página
-  // y después se reintenta lo que hubiera quedado sin guardar.
-  let asking = false;
-  window.addEventListener('creabel:unauthorized', async () => {
-    if (asking) return;
-    asking = true;
-    const ok = await loginOverlay();
-    asking = false;
-    if (ok) store.flush();
-  });
 
   if (isApp) {
     // En la aplicación no se pregunta al cerrar la ventana: se guarda lo pendiente y se cierra.
@@ -209,6 +194,7 @@ async function boot() {
   startUpdateChecks(); // solo hace algo en la aplicación de Windows
   if (isApp) {
     startAutoSync();
+    startAutoBackups();
     // Si la sincronización trae un proyecto nuevo, la lista de proyectos se pone al día.
     window.addEventListener('creabel:synced', (e) => {
       if (e.detail && e.detail.arrived && /^#?\/?$/.test(location.hash)) refresh();

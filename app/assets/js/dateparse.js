@@ -10,8 +10,9 @@ export const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim
 /** Para comparar: sin mayúsculas ni acentos. */
 export const plain = (s) => clean(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-const YMD = /(?:^|\D)(\d{3,6})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/;
-const ABY = /(?:^|\D)(\d{1,2})[-/.](\d{1,2})[-/.](\d{1,6})(?!\d)/;
+// El punto puede llevar un espacio detrás: «13. 5. 2059» (checo, esloveno…), «2059. 05. 13.» (húngaro).
+const YMD = /(?:^|\D)(\d{3,6})(?:[-/]|\.\s?)(\d{1,2})(?:[-/]|\.\s?)(\d{1,2})(?!\d)/;
+const ABY = /(?:^|\D)(\d{1,2})(?:[-/]|\.\s?)(\d{1,2})(?:[-/]|\.\s?)(\d{1,6})(?!\d)/;
 
 /**
  * Nombres de los meses -> número de mes. LONG_MONTHS: solo los completos. Se leen siempre en

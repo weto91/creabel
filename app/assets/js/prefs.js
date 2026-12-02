@@ -27,6 +27,7 @@ export const DEFAULT_PREFS = {
   backupReminder: true, // avisar cuando un proyecto lleva días sin copia de seguridad
   backupReminderDays: 5,
   lastBackups: '', // fecha de la última copia de cada proyecto, como texto JSON { idProyecto: fecha }
+  // (lo de las copias automáticas no va aquí: ver autobackup.js)
   // Los dos botones que se eligen en la barra de abajo de las pantallas estrechas (ver shell.js):
   // 'item:<apartado>' va directo a él; 'group:<grupo>' abre la lista de ese grupo del menú.
   navSlot1: 'item:characters',
@@ -105,7 +106,7 @@ export function applyPrefs() {
   s.setProperty('--editor-indent', prefs.indent ? '1.6em' : '0');
   s.setProperty('--editor-pgap', prefs.paragraphSpacing ? '0.8em' : '0');
   try {
-    // La paleta también se copia: así la pantalla de acceso ya sale con los colores elegidos.
+    // La paleta también se copia: así la ventana ya sale con los colores elegidos.
     localStorage.setItem(LOCAL_KEY, JSON.stringify({ theme: prefs.theme, lang: prefs.lang, palette: prefs.palette, customPalette: prefs.customPalette }));
   } catch (e) {
     // Almacenamiento local no disponible: no es crítico.

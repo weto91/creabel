@@ -572,7 +572,8 @@ export default [
         ['projectdossier.docx', 'Al het werkmateriaal in één document.'],
       ] },
       { p: 'Het boek, de kaarten en het dossier zijn er om je werk zonder Creabel te kunnen lezen; om terug te zetten zijn alleen de JSON en de bestanden nodig. Niet inbegrepen: wat in de [[data#trash|prullenbak]] staat en de voorkeuren van de app (thema, taal, meldingen), want die horen niet bij het project.' },
-      { tip: 'Op Windows wordt alles wat je exporteert (back-ups, Word, EPUB…) opgeslagen in de map Downloads: een melding noemt de naam en heeft een knop om het bestand in zijn map te tonen.' },
+      { tip: 'Op Windows wordt alles wat je exporteert (back-ups, Word, EPUB…) opgeslagen in de map Downloads: een melding noemt de naam en heeft een knop om het bestand in zijn map te tonen. Op Android vraagt Creabel waar het moet worden opgeslagen: op de telefoon, op een kaart of in de cloud.' },
+      { p: 'In **Instellingen → Back-ups** kun je alle projecten tegelijk kopiëren, kiezen waar, en **automatische back-ups** aanzetten: hoe vaak, hoeveel er bewaard blijven en waar. Dat kan een map zijn (een schijf, een USB-stick, een netwerkstation of een cloudmap) of een WebDAV-server (een NAS, Nextcloud…). Ze worden gemaakt terwijl Creabel open is en alleen van wat is gewijzigd; daar zie je ook wanneer de laatste was en of er iets misging. Die van projecten die niet open zijn bevatten alles om ze te herstellen, maar niet de leesdocumenten.' },
       { h: 'Een back-up terugzetten', id: 'restore' },
       { steps: [
         'Druk in “Je projecten” op “Back-up importeren”.',

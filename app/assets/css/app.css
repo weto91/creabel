@@ -1959,6 +1959,16 @@ kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--border-stro
 .sync-firewall p { margin: 0 0 8px; }
 /* Ajustes → Acerca de, en Android: lo que hizo que la aplicación se cerrara sola. */
 .crash-text { margin: 10px 0; padding: 10px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 0.76rem; line-height: 1.4; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r); user-select: text; -webkit-user-select: text; }
+/* Ajustes → Copias de seguridad: hacer una, cómo van las automáticas y dónde se guardan. */
+.backup-now .btn-row { margin-top: 12px; }
+.backup-now .sync-state { margin-top: 10px; }
+.backup-status:not(:empty) { margin: 0 0 14px; }
+.backup-status .sync-state { margin: 0 0 6px; }
+.backup-dest { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.backup-dest h4 { margin: 0 0 8px; }
+.backup-dest .form-row, .backup-dest .form-check { margin-bottom: 12px; }
+.backup-dest .sync-state { margin: 0 0 12px; overflow-wrap: anywhere; }
+
 /* Aviso de archivo guardado (savefile.js): el nombre y el botón que lo enseña en su carpeta. */
 .toast-saved { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; pointer-events: auto; overflow-wrap: anywhere; }
 .toast-action { flex: none; padding: 4px 10px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: var(--r); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }

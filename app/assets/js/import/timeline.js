@@ -10,8 +10,6 @@
 // Antes de tocar nada se enseña un resumen y se pide confirmación.
 import { h } from '../dom.js';
 import { t, tn } from '../i18n.js';
-import es from '../i18n/es.js';
-import en from '../i18n/en.js';
 import { store } from '../store.js';
 import { formatDateTime } from '../text.js';
 import { clean, plain, defaultOrder, detectOrder, parseDate, parseClock } from '../dateparse.js';
@@ -19,13 +17,16 @@ import { modal, btn, toast, errorText } from '../ui.js';
 import { displayName, entityLabel, chapterLabel, chapterNumbers, validIds, EVENT_TARGET_TYPES, eventTime, eventInherits, eventLinks } from '../model.js';
 import { openZip } from './unzip.js';
 import { readDraft } from './draft.js';
+import { loadVocabulary, labelSet, vocabulary } from './vocabulary.js';
 
 const pad = (n, len = 2) => String(n).padStart(len, '0');
-/** Un mismo rótulo en los dos idiomas de la interfaz: el archivo puede venir de cualquiera. */
-const labels = (keys, extra = []) => new Set([...keys.flatMap((k) => [es[k], en[k]]), ...extra].filter(Boolean).map(plain));
-
-const SCENE_LABELS = labels(['scenes.singular'], ['escena', 'scene']);
-const EVENT_LABELS = labels(['event.singular', 'timeline.general'], ['evento', 'event']);
+/** Rótulos que se reconocen, en todos los idiomas: el archivo puede venir de cualquiera. */
+const words = vocabulary(() => ({
+  scene: labelSet(['scenes.singular'], ['escena', 'scene']),
+  event: labelSet(['event.singular', 'timeline.general'], ['evento', 'event']),
+  scenes: labelSet(['timeline.col.scenes'], ['escenas', 'scenes']),
+  columns: columnIndex(),
+}));
 
 // ---------- Fechas y horas ----------
 
@@ -71,7 +72,7 @@ function fromJson(text) {
   const list = Array.isArray(data) ? data : data && Array.isArray(data.entries) ? data.entries : null;
   if (!list) throw new Error('bad-format');
   return list.filter((e) => e && typeof e === 'object').map((e) => ({
-    kind: e.kind === 'scene' || SCENE_LABELS.has(plain(e.type)) ? 'scene' : 'event',
+    kind: e.kind === 'scene' || words().scene.has(plain(e.type)) ? 'scene' : 'event',
     time: isoTime(e.time),
     title: clean(e.title),
     description: e.description === undefined ? undefined : String(e.description || '').trim(),
@@ -81,16 +82,16 @@ function fromJson(text) {
   }));
 }
 
-/** «ES-012» -> { num: 12, mode }. El identificador vale en cualquier idioma: cuenta el número. */
+/** «ES-012», «Сц-012» -> { num: 12, mode }. El identificador vale en cualquier idioma: cuenta el número. */
 function sceneRef(text, told) {
-  const m = /[A-Za-z]{1,2}-0*(\d+)/.exec(String(text || ''));
+  const m = /\p{L}{1,3}-0*(\d+)/u.exec(String(text || ''));
   return m ? { num: Number(m[1]), mode: told ? 'told' : 'in' } : null;
 }
 /** «ES-003, ES-020 (se cuenta)»: con paréntesis, el evento solo se cuenta en esa escena. */
 const sceneRefs = (text) => clean(text).split(/[,;]/).map((part) => sceneRef(part, part.includes('('))).filter(Boolean);
 
-/** Columnas que se reconocen por su título, en cualquiera de los dos idiomas. */
-const COLUMN_OF = (() => {
+/** Columnas que se reconocen por su título, en cualquier idioma. */
+function columnIndex() {
   const alias = {
     date: ['fecha', 'date', 'dia', 'day'],
     time: ['hora', 'time'],
@@ -102,9 +103,9 @@ const COLUMN_OF = (() => {
     scenes: ['escenas', 'scenes'],
   };
   const map = new Map();
-  for (const [key, names] of Object.entries(alias)) for (const name of labels(['timeline.col.' + key], names)) map.set(name, key);
+  for (const [key, names] of Object.entries(alias)) for (const name of labelSet(['timeline.col.' + key], names)) if (!map.has(name)) map.set(name, key);
   return map;
-})();
+}
 const EXPORT_ORDER = { date: 0, time: 1, type: 2, title: 3, belongs: 4, chapter: 5, description: 6 };
 
 /** Tabla (CSV o Excel) -> filas. Cada celda es { v: texto, n: si era un número de Excel }. */
@@ -113,7 +114,7 @@ function fromTable(matrix) {
   if (!lines.length) return [];
   let cols = {};
   lines[0].forEach((c, i) => {
-    const key = COLUMN_OF.get(plain(c.v));
+    const key = words().columns.get(plain(c.v));
     if (key && cols[key] === undefined) cols[key] = i;
   });
   let body = lines.slice(1);
@@ -149,7 +150,7 @@ function fromTable(matrix) {
     const scenes = cell(row, 'scenes');
     return {
       scenes: scenes === undefined ? undefined : sceneRefs(scenes.v),
-      kind: SCENE_LABELS.has(type) || (!type && chapter) ? 'scene' : 'event',
+      kind: words().scene.has(type) || (!type && chapter) ? 'scene' : 'event',
       time: date ? date + (clock ? 'T' + clock : '') : '',
       title: text(row, 'title'),
       description: description === undefined ? undefined : String(description.v || '').trim(),
@@ -271,20 +272,20 @@ function fromDocument(paras) {
       current.detail = true;
       const parts = text.split(' · ').map(clean);
       const type = plain(parts[0]);
-      if (SCENE_LABELS.has(type)) {
+      if (words().scene.has(type)) {
         current.kind = 'scene';
         current.chapter = parts[1] || '';
         current.belongs = parts.slice(2).join(', ');
         continue;
       }
-      if (EVENT_LABELS.has(type)) {
+      if (words().event.has(type)) {
         current.belongs = parts.slice(1).join(', ');
         continue;
       }
     }
     // «Escenas: ES-003, ES-020 (se cuenta)»: con qué escenas está enlazado el evento.
-    const linked = /^(?:escenas|scenes)\s*:\s*(.+)$/i.exec(text);
-    if (linked && current.kind === 'event' && sceneRefs(linked[1]).length) { current.scenes = sceneRefs(linked[1]); continue; }
+    const linked = /^([^:]{1,40}?)\s*:\s*(.+)$/.exec(text);
+    if (linked && words().scenes.has(plain(linked[1])) && current.kind === 'event' && sceneRefs(linked[2]).length) { current.scenes = sceneRefs(linked[2]); continue; }
     current.description += (current.description ? '\n' : '') + text;
   }
   return rows;
@@ -292,6 +293,7 @@ function fromDocument(paras) {
 
 /** Lee un archivo de línea temporal en cualquiera de los cuatro formatos. Lanza un error si no lo es. */
 export async function readTimelineFile(file) {
+  await loadVocabulary();
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) { // «PK»: un ZIP, es decir, Word o Excel

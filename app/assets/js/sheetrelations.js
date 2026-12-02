@@ -16,7 +16,7 @@ import { api } from './api.js';
 import { store } from './store.js';
 import { uid } from './text.js';
 import { btn, addBtn, modal, pickDialog, confirmDialog, toast, errorText } from './ui.js';
-import { displayName, entityHref, relationPairs, sheetRelations, RELATION_TYPES, ENTITY_TYPES, customType } from './model.js';
+import { displayName, entityHref, relationPairs, sheetRelations, RELATION_TYPES, ENTITY_TYPES, customType, kindGroup } from './model.js';
 import { pickItem, profileImage, codeTag } from './components.js';
 
 const typeIcon = (e) => (!e ? 'note' : e.type === 'custom' ? (customType(e) || {}).icon || 'grid' : (ENTITY_TYPES[e.type] || {}).icon || 'note');
@@ -40,7 +40,7 @@ async function pickOther(entity) {
   const taken = new Set(relationPairs(entity).filter((p) => p.other).map((p) => p.other.id));
   const items = RELATION_TYPES.flatMap((type) => store.list(type)
     .filter((e) => e.id !== entity.id && !taken.has(e.id))
-    .map((e) => pickItem(e, { group: type === 'custom' ? (customType(e) || {}).name || t('custom.plural') : t(type + '.plural') })));
+    .map((e) => pickItem(e, { group: kindGroup(e) })));
   const picked = await pickDialog({ title: t('rel.pick'), items, single: true, selected: [], emptyText: t('rel.nobody') });
   return picked && picked[0] ? store.get(picked[0]) : null;
 }

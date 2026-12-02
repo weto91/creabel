@@ -14,7 +14,7 @@ import { exportTimelineDialog } from '../export/timeline.js';
 import { importTimeline } from '../import/timeline.js';
 import {
   timelineItems, entityLabel, displayName, sceneHas, validIds, chaptersOrdered, chapterNumbers, chapterLabel, scenesOf,
-  allScenesOrdered, entityHref, entityCode, sceneLocations, EVENT_TARGET_TYPES,
+  allScenesOrdered, entityHref, entityCode, sceneLocations, sceneNarrator, EVENT_TARGET_TYPES,
   eventTargets, eventTime, eventLinks, sceneEvents, eventLinkCandidates, sceneDuration,
 } from '../model.js';
 import { eventDialog, saveEvent, removeEvent, codeTag, eventScenesNote } from '../components.js';
@@ -31,8 +31,8 @@ function sceneTags(scene) {
   const out = [];
   out.push(...sceneLocations(scene));
   const people = validIds(d.characters).map((id) => store.get(id));
-  const pov = d.pov && d.pov.characterId && store.get(d.pov.characterId);
-  if (pov && !people.includes(pov)) people.unshift(pov);
+  const narrator = sceneNarrator(scene);
+  if (narrator && !people.includes(narrator)) people.unshift(narrator);
   out.push(...people);
   for (const field of ['objects', 'groups', 'custom']) out.push(...validIds(d[field]).map((id) => store.get(id)));
   return out;

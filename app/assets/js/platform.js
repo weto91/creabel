@@ -1,5 +1,5 @@
-// Dónde corre Creabel: en un navegador (la web antigua del NAS o el modo de prueba) o dentro de
-// la aplicación de Windows o Android (Tauri). En la aplicación, Tauri pone su API en
+// Dónde corre Creabel: en un navegador (el modo de prueba) o dentro de la aplicación de Windows o
+// Android (Tauri). En la aplicación, Tauri pone su API en
 // window.__TAURI__ (app.withGlobalTauri en src-tauri/tauri.conf.json).
 
 const w = typeof window !== 'undefined' ? window : {};

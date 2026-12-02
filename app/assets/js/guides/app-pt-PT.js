@@ -572,7 +572,8 @@ export default [
         ['dossier-do-projeto.docx', 'Todo o material de trabalho num documento.'],
       ] },
       { p: 'O livro, as fichas e o dossier existem para poder ler o seu trabalho sem o Creabel; para restaurar só são precisos o JSON e os ficheiros. Não entram o que está no [[data#trash|lixo]] nem as preferências da aplicação (tema, idioma, avisos), que não pertencem ao projeto.' },
-      { tip: 'No Windows, o que exporta (cópias de segurança, Word, EPUB…) é guardado na pasta Transferências: um aviso indica o nome e tem um botão para o mostrar na pasta.' },
+      { tip: 'No Windows, o que exporta (cópias de segurança, Word, EPUB…) é guardado na pasta Transferências: um aviso indica o nome e tem um botão para o mostrar na pasta. No Android, o Creabel pergunta onde guardar: no telemóvel, num cartão ou na nuvem.' },
+      { p: 'Em **Definições → Cópias de segurança** pode copiar todos os projetos de uma vez, escolher onde e ativar as **cópias automáticas**: com que frequência, quantas manter e em que lugar. Serve uma pasta (um disco, uma pen USB, uma unidade de rede ou a de uma nuvem) ou um servidor WebDAV (um NAS, Nextcloud…). São feitas com o Creabel aberto e só do que mudou; aí mesmo se vê quando foi a última e se algo falhou. As dos projetos que não estão abertos trazem tudo o que é preciso para os restaurar, mas não os documentos de leitura.' },
       { h: 'Restaurar uma cópia', id: 'restore' },
       { steps: [
         'Em «Os seus projetos», prima «Importar cópia».',

@@ -3,6 +3,47 @@
 Todas las versiones de Creabel, de la más reciente a la más antigua. Cada versión publicada toma
 de aquí sus notas: el apartado con su número (`## [0.1.0]`), hasta el siguiente.
 
+## [Sin publicar]
+
+### Añadido
+- Ajustes → Copias de seguridad. Copiar de una vez todos los proyectos (o uno) donde se elija, y
+  copias automáticas: cada cuánto, cuántas se conservan y dónde: una carpeta (un disco, un USB, una
+  unidad de red o una ruta como \\nas\copias, la de una nube; en Android, la que se elija con su
+  selector) o un servidor WebDAV. Se hacen con Creabel abierta, de lo que ha cambiado, y se ve
+  cuándo fue la última y si algo ha fallado. El recordatorio de copias está ahora ahí.
+
+### Corregido
+- En Android, las copias de seguridad y todo lo que se exporta (Word, EPUB, fichas…) no se
+  guardaban en ningún sitio, sin avisar. Ahora se pregunta dónde guardarlo (el teléfono, una
+  tarjeta, la nube…) y un aviso dice el nombre. Una copia que se cancela o falla ya no cuenta como
+  hecha para el recordatorio.
+- Sincronización: al cambiar de servidor, o si se vacía su carpeta y otro dispositivo la vuelve a
+  llenar, cada dispositivo envía otra vez sus proyectos. Antes, lo que solo se había enviado al
+  servidor anterior podía no llegar a los demás. (La primera vez que se sincronice con esta
+  versión se vuelve a enviar todo una vez.)
+- Sincronización: un archivo que se lee a medias, porque otro dispositivo lo está escribiendo, se
+  vuelve a pedir. Antes se daba por recibido y podía perderse; igual con las imágenes.
+- Sincronización: el mismo PC, emparejado por QR y escribiendo su código, ya no sale dos veces. Y
+  si dos dispositivos escriben lo mismo a la vez, la copia «en conflicto» se ve enseguida.
+- Si el disco está lleno (o falla) al guardar, lo escrito no se olvida: se guarda en cuanto se puede.
+- Al importar fichas o la línea temporal se entienden los archivos exportados en cualquiera de los
+  19 idiomas. Antes, salvo en español e inglés, un personaje secundario volvía como principal, los
+  estados no se leían y las escenas de la línea temporal volvían como eventos.
+- Al elegir con qué se enlaza una referencia ya no se pierden sus enlaces con fichas propias, tramas
+  o notas, que ahora también se pueden elegir.
+- «Reemplazar todo» solo cambia texto escrito por el usuario: ni fechas, ni la importancia de una
+  trama, ni a quién se revela un secreto. Y busca también en los textos sueltos de los mapas.
+- Quien narraba una escena deja de contar como presente si el punto de vista pasa a uno sin narrador.
+- Borrar un capítulo desde su lista actualiza las palabras del día.
+- La sinopsis, las páginas preliminares y lo último escrito en cualquier editor se guardan también
+  si la ventana se cierra enseguida.
+- En la vista partida, los campos de una ficha propia salían dos veces; en la papelera, un secreto
+  se llamaba «Elemento».
+
+### Cambiado
+- La interfaz ya no habla con el servidor PHP de la web antigua: se quitan su pantalla de
+  contraseña y sus apartados de Ajustes, que en la aplicación no se veían.
+
 ## [0.1.1]
 
 ### Corregido
@@ -93,3 +134,12 @@ de aquí sus notas: el apartado con su número (`## [0.1.0]`), hasta el siguient
   de la aplicación (antes conservaba el nombre con que se subió). Los ya subidos cambian de
   nombre una vez, y el cambio llega a los demás dispositivos al sincronizar. Al importar fichas,
   una imagen que ya está no se repite aunque venga con otro nombre.
+## [0.2.0]
+
+### Added
+- Automatic backup system on Windows and Android.
+
+### Fixed
+- Backup from Android, which was failing.
+- Numerous minor code refactoring bugs.
+- Improved overall application behavior.

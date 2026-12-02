@@ -17,16 +17,13 @@ import { IO_TYPES } from '../export/elements.js';
 import { exportRelationsDialog } from '../export/relations.js';
 import {
   ENTITY_TYPES, displayName, entityHref, visibleTraits, characterSegments, STRAND_LEVELS, STRAND_KINDS, strandLevel, strandKind,
-  locationDetail, customType, customSummary, searchText, RELATION_TYPES,
+  locationDetail, customType, customSummary, searchText, RELATION_TYPES, hasStatus,
 } from '../model.js';
 import { relationsPanel } from '../sheetrelations.js';
 import { exportEntityDialog } from '../export/sheet.js';
 import { tasksPanel } from '../tasks.js';
 import { referencesPanel } from '../refs.js';
 import { imagesPanel, eventsPanel, appearsPanel, profileImage, autosaveDelay, aliasesField, traitsPanel, pickItem, roleField, questionsPanel, codeTag, titleWithCode, locationNestPanel, customFieldsPanel, lifeDatesPanel } from '../components.js';
-
-const NO_STATUS = new Set(['note', 'group', 'mindmap', 'term']);
-const NOTE_TARGETS = new Set(['character', 'location', 'object', 'group', 'custom', 'strand']);
 
 function cardSub(e) {
   switch (e.type) {
@@ -49,7 +46,7 @@ export function entityCard(e) {
       : h('span.entity-thumb.placeholder', { style: e.data.color ? { background: e.data.color, color: '#fff' } : null },
         icon(e.type === 'custom' ? (customType(e) || {}).icon || 'grid' : cfg.icon, 26)),
     h('div.entity-card-body',
-      h('div.entity-card-title', NO_STATUS.has(e.type) ? null : statusDot(e.status), h('span.entity-card-name', displayName(e)), codeTag(e)),
+      h('div.entity-card-title', hasStatus(e.type) ? statusDot(e.status) : null, h('span.entity-card-name', displayName(e)), codeTag(e)),
       cfg.role && e.data.role ? h('p.entity-card-role', e.data.role) : null,
       sub ? h('p.entity-card-sub', sub) : null));
 }
@@ -232,7 +229,7 @@ export function entityDetailPage(type) {
     el.append(pageHeader({
       back: { href: listHref, label: listLabel },
       titleNode: titleWithCode(e, titleInput(e.name, (name) => store.update(e.id, { name }))),
-      actions: [NO_STATUS.has(type) ? null : statusPicker(e.status, (s) => store.update(e.id, { status: s })), menu],
+      actions: [hasStatus(type) ? statusPicker(e.status, (s) => store.update(e.id, { status: s })) : null, menu],
     }));
     if (imp) el.append(imp.input);
 
@@ -293,7 +290,7 @@ export function entityDetailPage(type) {
     // Pendientes y documentación ligados a esta ficha.
     sideCol.append(tasksPanel({ contextId: e.id, data: { entityId: e.id } }).el, referencesPanel(e).el);
     // Notas enlazadas con esta ficha (en lo que se puede enlazar con una nota).
-    if (NOTE_TARGETS.has(type)) sideCol.append(notesPanel(e));
+    if (cfg.noteLink) sideCol.append(notesPanel(e));
 
     el.append(sideCol.children.length ? h('div.two-col.detail', mainCol, sideCol) : h('div.narrow', mainCol));
 

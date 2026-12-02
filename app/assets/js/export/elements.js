@@ -11,11 +11,12 @@
 // Word, un bloque con su título; en JSON, una lista.
 import { t } from '../i18n.js';
 import { store } from '../store.js';
-import { htmlToText, formatDate, formatDateTime, downloadBlob, slugify } from '../text.js';
+import { htmlToText, formatDate, formatDateTime, slugify } from '../text.js';
+import { saveFile } from '../savefile.js';
 import { formDialog, toast, errorText } from '../ui.js';
 import {
   ENTITY_TYPES, CHARACTER_SECTIONS, RELATION_TYPES, STRAND_LEVELS, STRAND_KINDS, displayName, entityCode, entityLabel, locationParent, validIds,
-  visibleTraits, questionsFor, eventsOf, eventTime, scenesReferencing, chapterLabel, chapterNumbers, relationsOf, customType, strandLevel, strandKind,
+  visibleTraits, questionsFor, eventsOf, eventTime, scenesReferencing, chapterLabel, chapterNumbers, relationsOf, customType, strandLevel, strandKind, hasStatus,
 } from '../model.js';
 import { noteLinks, noteTags, linkName } from '../notes.js';
 import { splitAliases } from '../mentions.js';
@@ -24,7 +25,6 @@ import { tableBlob } from './table.js';
 
 /** Tipos de elemento que se pueden exportar e importar así. */
 export const IO_TYPES = ['character', 'location', 'object', 'group', 'custom', 'note', 'term', 'strand'];
-const NO_STATUS = new Set(['note', 'group', 'term']);
 const isMain = (e) => e.type === 'character' && e.data.kind !== 'secondary';
 const hasText = (html) => !!htmlToText(html || '');
 const bodyKey = (type) => (type === 'note' ? 'note.text' : type === 'term' ? 'term.definition' : 'common.description');
@@ -32,7 +32,7 @@ const ARROWS = { out: '→', in: '←', both: '↔' };
 
 /**
  * Columnas de un tipo: [{ key, label, i18n, block }]. `i18n` es la clave de traducción del
- * rótulo (la importación la usa para reconocer la columna en cualquiera de los dos idiomas);
+ * rótulo (la importación la usa para reconocer la columna en cualquier idioma);
  * los campos de una ficha propia no la tienen, porque su rótulo lo ha escrito el usuario.
  * `block` marca los apartados de varias líneas (rasgos, preguntas, eventos, apariciones,
  * relaciones): en un documento van como bloque con título, no como «Rótulo: valor».
@@ -52,7 +52,7 @@ export function columnsFor(type, ct) {
   if (type === 'note') { add('tags', 'note.tags'); add('color', 'note.color'); add('links', 'note.links'); }
   if (cfg.aliases) add('aliases', 'aliases.label');
   if (type === 'character') { add('birth', 'family.birth'); add('death', 'family.death'); }
-  if (!NO_STATUS.has(type)) add('status', 'status.label');
+  if (hasStatus(type)) add('status', 'status.label');
   add('description', bodyKey(type));
   // Los apartados.
   if (type === 'character') add('traits', 'traits.title', true);
@@ -109,7 +109,7 @@ export function elementData(e) {
   if (e.type === 'character') out.kind = isMain(e) ? 'main' : 'secondary';
   if (cfg.role) out.role = d.role || '';
   if (cfg.aliases) out.aliases = splitAliases(d.aliases);
-  if (!NO_STATUS.has(e.type)) out.status = { value: e.status || 0, label: t('status.' + (e.status || 0)) };
+  if (hasStatus(e.type)) out.status = { value: e.status || 0, label: t('status.' + (e.status || 0)) };
   for (const f of cfg.fields || []) out[f] = d[f] || '';
   if (e.type === 'location') out.parent = locationParent(e) ? displayName(locationParent(e)) : '';
   if (e.type === 'character') { out.birth = d.birth || ''; out.death = d.death || ''; }
@@ -288,8 +288,7 @@ export async function exportElementsDialog(type, list, ct) {
   if (!choice) return;
   try {
     await store.flush();
-    downloadBlob(buildElementsFile(choice.format, type, list, ct), `${slugify(store.project.name)}-${slugify(title)}.${choice.format}`);
-    toast(t('export.done'), 'success');
+    await saveFile(buildElementsFile(choice.format, type, list, ct), `${slugify(store.project.name)}-${slugify(title)}.${choice.format}`);
   } catch (err) {
     console.error(err);
     toast(errorText(err), 'error', 6000);

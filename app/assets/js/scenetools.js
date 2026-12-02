@@ -9,7 +9,7 @@ import { api } from './api.js';
 import { sanitizeHtml, formatNumber } from './text.js';
 import { btn, pickDialog, toast } from './ui.js';
 import {
-  displayName, entityHref, chapterLabel, chapterNumbers, chaptersOrdered, scenesOf, customType, ARCH_KEYS, archItem,
+  displayName, entityHref, chapterLabel, chapterNumbers, chaptersOrdered, scenesOf, kindGroup, ARCH_KEYS, archItem,
 } from './model.js';
 import { pickItem, profileImage, codeTag, sceneTagSummary } from './components.js';
 import { buildSheetBlocks } from './export/sheet.js';
@@ -38,7 +38,7 @@ function blocksToNodes(blocks) {
 function splitItems(scene) {
   const numbers = chapterNumbers();
   const items = SPLIT_TYPES.flatMap((type) => store.list(type).map((e) => pickItem(e, {
-    group: type === 'custom' ? (customType(e) || {}).name || t('custom.plural') : t(type + '.plural'),
+    group: kindGroup(e),
   })));
   for (const key of ARCH_KEYS) {
     const item = archItem(key);
@@ -55,8 +55,7 @@ function splitItems(scene) {
 async function renderSplit(body, e) {
   clear(body);
   if (e.type === 'scene') {
-    const revs = store.list('revision', e.id);
-    const active = revs.find((r) => r.id === e.data.activeRevision) || revs[revs.length - 1];
+    const active = store.liveRevision(e);
     const tags = sceneTagSummary(e);
     body.append(...[tags ? h('p.muted.small', tags) : null, e.data.summary ? h('p.split-lead', e.data.summary) : null].filter(Boolean));
     const text = h('div.split-html.split-text', h('p.muted', t('stats.computing')));
@@ -74,14 +73,6 @@ async function renderSplit(body, e) {
     div.innerHTML = sanitizeHtml(e.body) || `<p class="muted">${t('split.noText')}</p>`;
     body.append(div);
     return;
-  }
-  // Los campos de una ficha propia, antes del resto.
-  if (e.type === 'custom') {
-    const ct = customType(e);
-    for (const f of (ct && ct.fields) || []) {
-      const value = (e.data.values || {})[f.id];
-      if (value) body.append(h('p', h('strong', f.label + ': '), value));
-    }
   }
   body.append(...blocksToNodes(buildSheetBlocks(e)));
 }

@@ -217,6 +217,7 @@ export async function promptDialog({ title, label, value = '', placeholder, subm
  * Selección en un diálogo, con una ficha por fila. items: [{ id, label, sub, group, image, icon, code }].
  * Devuelve los ids elegidos o null si se cancela. Con `single` se elige uno solo: al pulsar una
  * fila se acepta sin más, y `noneLabel` añade un botón para dejarlo sin ninguno (devuelve []).
+ * Lo que ya estaba elegido y no está entre las opciones se conserva: no se ha podido quitar.
  */
 export function pickDialog({ title, items, selected = [], emptyText, single = false, noneLabel }) {
   return new Promise((resolve) => {
@@ -267,7 +268,7 @@ export function pickDialog({ title, items, selected = [], emptyText, single = fa
         ? [sel.size && noneLabel ? btn(noneLabel, { onClick: () => finish([]) }) : null, btn(t('common.cancel'), { onClick: () => m.close() })]
         : [
           btn(t('common.cancel'), { onClick: () => m.close() }),
-          btn(t('common.accept'), { kind: 'primary', onClick: () => finish(items.filter((i) => sel.has(i.id)).map((i) => i.id)) }),
+          btn(t('common.accept'), { kind: 'primary', onClick: () => finish([...items.filter((i) => sel.has(i.id)).map((i) => i.id), ...selected.filter((id) => !items.some((i) => i.id === id))]) }),
         ],
       onClose: () => { if (!done) resolve(null); },
     });

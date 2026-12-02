@@ -1,7 +1,7 @@
 // Motor de datos local de Creabel: hace de «servidor» dentro del propio dispositivo. Responde a
-// las mismas rutas que api/index.php de la web (api.js no nota la diferencia) y guarda los
-// datos con un adaptador: SQLite y archivos en disco en la aplicación (adapter-tauri.js), o el
-// almacenamiento del navegador en el modo de prueba (adapter-browser.js).
+// las rutas que pide api.js y guarda los datos con un adaptador: SQLite y archivos en disco en la
+// aplicación (adapter-tauri.js), o el almacenamiento del navegador en el modo de prueba
+// (adapter-browser.js).
 //
 // Para poder sincronizar entre dispositivos, cada dato lleva la marca de tiempo de su último
 // cambio (un reloj híbrido: hora + contador + dispositivo, que se puede comparar como texto):
@@ -52,6 +52,8 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
   const tombIds = new Map(); // 'tbl:id' -> lápida
   const dirty = new Map(); // 'tbl:id' -> { tbl, id, row | null }
   const kvDirty = new Set();
+  let born = []; // filas creadas por la petición en curso: [{ tbl, id }]
+  let copies = 0; // copias «en conflicto» hechas al juntar el paquete en curso
   let clock = '';
   let queue = Promise.resolve();
   const listeners = new Set();
@@ -81,7 +83,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
   const keyOf = (tbl, id) => tbl + ':' + id;
   function kvSet(k, v) { db.kv[k] = v; kvDirty.add(k); }
   function touch(tbl, row) { dirty.set(keyOf(tbl, row.id), { tbl, id: row.id, pid: row.project_id || (tbl === 'project' ? row.id : ''), row }); }
-  function add(tbl, row) { tables[tbl].push(row); byId[tbl].set(row.id, row); touch(tbl, row); }
+  function add(tbl, row) { tables[tbl].push(row); byId[tbl].set(row.id, row); touch(tbl, row); born.push({ tbl, id: row.id }); }
   function drop(tbl, id) {
     const list = tables[tbl];
     const at = list.findIndex((r) => r.id === id);
@@ -98,19 +100,24 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     return tomb;
   }
 
+  /**
+   * Guarda lo pendiente. Nada deja de estar pendiente hasta que está guardado de verdad: si
+   * falla (el disco lleno…), va con el siguiente guardado.
+   */
   async function commit() {
     if (!dirty.size && !kvDirty.size) return;
+    const batch = [...dirty];
     const upserts = [];
     const deletes = [];
-    for (const d of dirty.values()) {
+    for (const [, d] of batch) {
       if (d.row) upserts.push({ tbl: d.tbl, id: d.id, pid: d.pid, json: JSON.stringify(d.row) });
       else deletes.push({ tbl: d.tbl, id: d.id });
     }
     const kv = {};
     for (const k of kvDirty) kv[k] = db.kv[k];
-    dirty.clear();
-    kvDirty.clear();
     await adapter.commit({ upserts, deletes, kv });
+    for (const [key, d] of batch) if (dirty.get(key) === d) dirty.delete(key);
+    for (const k of Object.keys(kv)) if (db.kv[k] === kv[k]) kvDirty.delete(k);
   }
 
   // ---------- Marcas de cambio ----------
@@ -135,7 +142,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     row._bm = { t, dev: device, from: cur ? (cur.dev === device ? cur.from || null : { t: cur.t, dev: cur.dev }) : null };
   }
 
-  // ---------- Ayudas como las del servidor ----------
+  // ---------- Ayudas ----------
   function project(id, withDeleted = false) {
     const p = byId.project.get(id);
     if (!p || (!withDeleted && p.deleted_at)) fail(404, 'project_not_found', 'El proyecto no existe');
@@ -229,7 +236,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     for (const img of db.images.filter((i) => i.deleted_at && i.deleted_at < cutoff)) purgeImage(img);
   }
 
-  // ---------- Salidas (lo mismo que devuelve el servidor) ----------
+  // ---------- Salidas ----------
   const strip = (r) => {
     const out = { ...r };
     for (const k of ['_v', '_bm', '_lr', '_c']) delete out[k];
@@ -249,19 +256,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     let m;
     const is = (verb, pattern) => verb === method && (m = route.match(new RegExp('^' + pattern + '$')));
     const ID = '([a-z0-9]{6,32})';
-    const auth = db.kv.auth || null;
 
-    if (is('GET', 'auth/status')) return { configured: !!auth, authenticated: !!auth, mode: auth ? auth.mode : null, version: 'local' };
-    if (is('POST', 'auth/setup')) {
-      if (auth) fail(409, 'already_configured', 'Ya configurada');
-      kvSet('auth', { mode: 'none' });
-      return { authenticated: true };
-    }
-    if (is('POST', 'auth/login') || is('POST', 'auth/logout')) return { authenticated: true };
-    if (!auth) fail(401, 'unauthorized', 'Sesión no iniciada');
-    if (is('POST', 'auth/password')) return { mode: 'none' };
-
-    if (is('GET', 'network')) return { local_only: true, ranges: [], software: 'local', php: '—', remote: '127.0.0.1', forwarded: [], proxy: false };
     if (is('GET', 'settings')) return db.kv.prefs || {};
     if (is('POST', 'settings')) {
       kvSet('prefs', { ...(db.kv.prefs || {}), ...body });
@@ -493,7 +488,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       const ext = file && FILE_TYPES[file.type];
       if (!ext) fail(400, 'image_type', 'Formato no admitido (usa JPG, PNG, GIF, WebP, SVG o PDF)');
       const bytes = new Uint8Array(await file.arrayBuffer());
-      // Nombre por contenido, como en el servidor: el mismo archivo se guarda una sola vez.
+      // Nombre por contenido: el mismo archivo se guarda una sola vez.
       const filename = `creabel_${md5(bytes)}.${ext}`;
       if (!(await adapter.files.has(filename))) await adapter.files.save(filename, bytes);
       const id = body.get('id') || newId();
@@ -538,15 +533,28 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       await ready;
       const input = typeof FormData !== 'undefined' && body instanceof FormData ? body : clone(body || {});
       let out;
+      born = [];
       try {
         out = await dispatch(method, route, input, query || {});
       } catch (err) {
         // Lo que se hubiera cambiado a medias se guarda igual: el estado en memoria manda.
-        await commit();
+        try { await commit(); } catch (e) { console.error(e); }
         throw err;
       }
       if (method === 'POST' && route !== 'settings') localMark = clock + '-' + device;
-      await commit();
+      try {
+        await commit();
+      } catch (err) {
+        // A quien lo ha pedido se le va a decir que no se ha creado: no puede quedar aquí, a la
+        // vista hasta que se cierre la aplicación. Los cambios en lo que ya existía sí se
+        // conservan: se guardan con lo siguiente.
+        for (const { tbl, id } of born) {
+          const row = byId[tbl].get(id);
+          if (tbl === 'image' && row && row.filename) orphanFiles.add(row.filename);
+          if (row) drop(tbl, id);
+        }
+        throw err;
+      }
       if (orphanFiles.size) await cleanFiles();
       if (method === 'POST' && route !== 'settings') emit({ type: 'local', route });
       return clone(out);
@@ -581,6 +589,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
   /** Une lo recibido de otro dispositivo. Devuelve { changed, files: [archivos que faltan] }. */
   function merge(pid, pack) {
     let changed = 0;
+    copies = 0;
     const touched = new Set();
     const seqFor = () => (byId.project.has(pid) ? nextSeq(pid) : 0);
     const note = (tbl, row) => { row._lr = tick(); touch(tbl, row); touched.add(row); changed++; };
@@ -641,7 +650,8 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       }
     }
     const files = [...new Set(db.images.filter((i) => i.project_id === pid && touched.has(i) && i.filename).map((i) => i.filename))];
-    return { changed, files };
+    // Una copia «en conflicto» también es un cambio, aunque gane el texto de aquí.
+    return { changed: changed + copies, files };
   }
 
   /** Junta campo a campo una fila recibida (R) con la propia (L). Devuelve si cambió algo. */
@@ -730,6 +740,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     add('entity', row);
     row.seq = byId.project.has(L.project_id) ? nextSeq(L.project_id) : 0;
     row.body_seq = row.seq;
+    copies++;
   }
 
   /** Une un paquete recibido y lo guarda. */
@@ -773,6 +784,9 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       tables[tbl].push(row);
       byId[tbl].set(row.id, row);
     }
+    // Si la aplicación se cerró a mitad de un guardado, puede quedar algo borrado con su lápida ya
+    // puesta: se termina de borrar.
+    for (const tomb of db.tombs) if (byId[tomb.tbl] && tomb.tbl !== 'project' && byId[tomb.tbl].has(tomb.rid)) drop(tomb.tbl, tomb.rid);
     db.entities.sort((a, b) => (a.position || 0) - (b.position || 0));
     // Datos de la versión preliminar (o del modo de prueba anterior), si los hay y esto está vacío.
     let imported = false;
@@ -780,7 +794,6 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       const old = await adapter.legacy();
       if (old && Array.isArray(old.projects)) { await importLegacy(old); imported = true; }
     }
-    if (!db.kv.auth && adapter.autoAuth) kvSet('auth', { mode: 'none' });
     renameResources();
     await commit();
     if (imported && adapter.legacyDone) adapter.legacyDone();
@@ -806,7 +819,6 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
   async function importLegacy(old) {
     const t = tick();
     if (old.prefs) kvSet('prefs', old.prefs);
-    if (old.auth) kvSet('auth', { mode: 'none' });
     for (const p of old.projects || []) {
       const row = { ...p };
       stampAll(row, 'project', t);

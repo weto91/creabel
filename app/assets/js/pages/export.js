@@ -4,7 +4,8 @@
 import { h, clear } from '../dom.js';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
-import { downloadBlob, slugify, formatNumber, htmlToText } from '../text.js';
+import { slugify, formatNumber, htmlToText } from '../text.js';
+import { saveFile } from '../savefile.js';
 import { btn, pageHeader, toast, errorText } from '../ui.js';
 import { buildNovel, buildDossier } from '../export/build.js';
 import { toTxt, toHtml, toDocx, toEpub, printDocument, EXPORT_FONTS } from '../export/formats.js';
@@ -166,8 +167,7 @@ export async function exportPage({ el, pid }) {
         return;
       }
       const blob = { docx: toDocx, epub: toEpub, html: toHtml, txt: toTxt }[job.format](blocks, opts);
-      // En la aplicación de Windows el aviso lo da la propia entrega (nombre y carpeta).
-      if (!downloadBlob(blob, `${slugify(p.name)}${suffix}.${job.format}`)) toast(t('export.done'), 'success');
+      await saveFile(blob, `${slugify(p.name)}${suffix}.${job.format}`);
     } catch (err) {
       console.error(err);
       toast(errorText(err), 'error', 6000);

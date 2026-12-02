@@ -8,10 +8,14 @@
 //  - updater (solo escritorio, y no en la versión de Microsoft Store): busca, descarga e
 //    instala las versiones nuevas;
 //  - barcode-scanner (solo Android): lee el código QR para emparejar con el PC;
-//  - en escritorio, el servidor de emparejamiento (hub.rs), las ventanas nuevas (ventanas.rs)
-//    y el aviso de si es la versión de la tienda (tienda.rs);
+//  - dialog (solo escritorio): elegir la carpeta de las copias de seguridad;
+//  - en escritorio, el servidor de emparejamiento (hub.rs), las ventanas nuevas (ventanas.rs),
+//    las copias de seguridad en una carpeta (copias.rs) y el aviso de si es la versión de la
+//    tienda (tienda.rs);
 //  - y en los dos, el diagnóstico de red (net.rs).
 
+#[cfg(desktop)]
+mod copias;
 #[cfg(desktop)]
 mod hub;
 mod net;
@@ -31,6 +35,7 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .plugin(tienda::plugin())
+        .plugin(tauri_plugin_dialog::init())
         .manage(hub::HubState::default())
         .on_window_event(ventanas::on_window_event)
         .invoke_handler(tauri::generate_handler![
@@ -44,6 +49,10 @@ pub fn run() {
             hub::network_profiles,
             hub::firewall_status,
             hub::firewall_allow,
+            copias::backup_check,
+            copias::backup_list,
+            copias::backup_write,
+            copias::backup_remove,
             ventanas::open_window
         ]);
 

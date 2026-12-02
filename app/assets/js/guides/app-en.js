@@ -568,7 +568,8 @@ export default [
         ['project-dossier.docx', 'All the working material in one document.'],
       ] },
       { p: 'The book, the sheets and the dossier are there so you can read your work without Creabel; restoring only needs the JSON and the files. What is in the [[data#trash|trash]] and the app preferences (theme, language, reminders), which do not belong to the project, are not included.' },
-      { tip: 'On Windows, whatever you export (backups, Word, EPUB…) is saved to the Downloads folder: a notice gives its name and has a button to show it in its folder.' },
+      { tip: 'On Windows, whatever you export (backups, Word, EPUB…) is saved to the Downloads folder: a notice gives its name and has a button to show it in its folder. On Android, Creabel asks where to save it: on the phone, on a card or in the cloud.' },
+      { p: 'In **Settings → Backups** you can copy all your projects at once, choose where, and turn on **automatic backups**: how often, how many are kept and where. It can be a folder (a disk, a USB drive, a network drive or a cloud folder) or a WebDAV server (a NAS, Nextcloud…). They are made while Creabel is open and only for what has changed; the same screen shows when the last one was made and whether anything failed. Those of projects that are not open contain everything needed to restore them, but not the reading documents.' },
       { h: 'Restoring a backup', id: 'restore' },
       { steps: [
         'In “Your projects”, press “Import backup”.',

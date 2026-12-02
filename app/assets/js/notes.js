@@ -10,7 +10,7 @@ import { store } from './store.js';
 import { excerpt } from './text.js';
 import { addBtn, linkBtn, chooseBtn, pickDialog, promptDialog, toast, errorText } from './ui.js';
 import {
-  displayName, entityHref, allScenesOrdered, chaptersOrdered, chapterLabel, chapterNumbers, customType,
+  displayName, entityHref, allScenesOrdered, chaptersOrdered, chapterLabel, chapterNumbers, kindsFor, kindGroup,
 } from './model.js';
 import { pickItem, miniCard } from './components.js';
 
@@ -19,7 +19,6 @@ export const NOTE_COLORS = [
   ['red', '#c0504d'], ['orange', '#d08a3c'], ['yellow', '#c2a52e'], ['green', '#5a9a5a'],
   ['teal', '#3d9a96'], ['blue', '#4a7fb8'], ['purple', '#8a67b0'], ['gray', '#7d8a93'],
 ];
-const LINK_TYPES = ['character', 'location', 'object', 'group', 'custom', 'strand'];
 
 export const noteColor = (note) => (NOTE_COLORS.some(([, hex]) => hex === note.data.color) ? note.data.color : '');
 export const noteLinks = (note) => (Array.isArray(note.data.links) ? note.data.links : []).filter((id) => store.get(id));
@@ -62,9 +61,7 @@ export function linkName(e, numbers) {
 /** Opciones del selector «enlazar con»: fichas de cada tipo, capítulos y escenas. */
 function linkItems() {
   const numbers = chapterNumbers();
-  const items = LINK_TYPES.flatMap((type) => store.list(type).map((e) => pickItem(e, {
-    group: type === 'custom' ? (customType(e) || {}).name || t('custom.plural') : t(type + '.plural'),
-  })));
+  const items = kindsFor('noteLink').flatMap((type) => store.list(type).map((e) => pickItem(e, { group: kindGroup(e) })));
   for (const c of chaptersOrdered()) items.push({ id: c.id, label: chapterLabel(c, numbers), icon: 'book', group: t('nav.chapters') });
   for (const s of allScenesOrdered()) items.push({ id: s.id, label: linkName(s, numbers), icon: 'feather', group: t('scenes.plural') });
   return items;
@@ -72,7 +69,7 @@ function linkItems() {
 
 /** Fila de un elemento enlazado: su ficha pequeña, o un enlace si es un capítulo o una escena. */
 function linkedRow(e, onRemove) {
-  if (LINK_TYPES.includes(e.type)) return miniCard(e, { onRemove });
+  if (kindsFor('noteLink').includes(e.type)) return miniCard(e, { onRemove });
   return h('div.mini-card', { dataset: { id: e.id } },
     h('span.mini-thumb.placeholder', icon(e.type === 'scene' ? 'feather' : 'book', 17)),
     h('a.mini-text', { href: entityHref(e) }, h('span.mini-name', linkName(e)), h('span.mini-sub', t(e.type === 'scene' ? 'scenes.singular' : 'chapters.singular'))),

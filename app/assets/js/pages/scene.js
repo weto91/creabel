@@ -14,7 +14,7 @@ import { referencesPanel, refsFor } from '../refs.js';
 import { activity } from '../sessions.js';
 import {
   allScenesOrdered, chapterLabel, displayName, entityHref, entityLabel, locationLabel, validIds, povLabel,
-  POV_TYPES, POV_WITH_CHARACTER, sceneLocationIds, customType, ageAt,
+  POV_TYPES, POV_WITH_CHARACTER, sceneLocationIds, locationsData, customType, ageAt,
   sceneEvents, eventTime, eventTargets, eventLinks, entityCode, EVENT_MODES, sceneDuration,
 } from '../model.js';
 import { autosaveDelay, pickItem, titleWithCode, miniCard, codeTag, eventDialog, saveEvent, dateHostScene, eventWhen } from '../components.js';
@@ -35,7 +35,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
   if (!revisions.length) {
     revisions = [await store.create('revision', { parent_id: scene.id, position: 1 })];
   }
-  const active = revisions.find((r) => r.id === scene.data.activeRevision) || revisions[revisions.length - 1];
+  const active = store.liveRevision(scene);
   if (scene.data.activeRevision !== active.id) await store.patchData(scene.id, { activeRevision: active.id });
 
   // El texto de la revisión se pide ahora: no viene con la carga general del proyecto.
@@ -127,9 +127,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
     value: active.body, toolbar: 'full', lang: store.project.language, placeholder: t('scenes.placeholder'),
     onChange: (html, stats) => {
       showNotice();
-      store.update(active.id, { body: html, words: stats.words, chars: stats.chars }, delay);
-      store.update(scene.id, { words: stats.words, chars: stats.chars }, delay);
-      store.logWordsSoon();
+      store.saveRevision(active, html, stats, delay);
       activity();
       if (detect) {
         clearTimeout(detectTimer);
@@ -203,9 +201,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
   const switchRevision = async (id) => {
     editor.flush();
     await store.flush();
-    const rev = store.get(id);
-    await store.update(scene.id, { data: { ...scene.data, activeRevision: id }, words: rev ? rev.words : 0, chars: rev ? rev.chars : 0 });
-    store.logWordsSoon();
+    await store.useRevision(scene, id);
     refresh();
   };
 
@@ -242,12 +238,12 @@ export async function scenePage({ el, pid, params, refresh, query }) {
   // ---------- Etiquetas ----------
 
   /**
-   * Guarda una lista de etiquetas elegida por el usuario. Lo que el usuario añade pasa a ser
-   * suyo (deja de ser automático); lo que quita y sigue mencionado en el texto se recuerda
-   * para que la detección no vuelva a ponerlo.
+   * Guarda una lista de etiquetas elegida por el usuario: `prev` es la que había, `data` lo que
+   * se guarda en la escena. Lo que el usuario añade pasa a ser suyo (deja de ser automático); lo
+   * que quita y sigue mencionado en el texto se recuerda para que la detección no vuelva a
+   * ponerlo (y también lo de `alsoIgnore`).
    */
-  const saveList = async (key, nextIds) => {
-    const prev = validIds(scene.data[key]);
+  const saveTags = async (prev, nextIds, data, alsoIgnore = []) => {
     const auto = autoSet();
     const ignored = ignoredSet();
     for (const id of nextIds) {
@@ -259,7 +255,8 @@ export async function scenePage({ el, pid, params, refresh, query }) {
         if (isDetected(id)) ignored.add(id);
       }
     }
-    await setData({ [key]: nextIds, autoTags: [...auto], ignoredTags: [...ignored] });
+    for (const id of alsoIgnore) if (isDetected(id)) ignored.add(id);
+    await setData({ ...data, autoTags: [...auto], ignoredTags: [...ignored] });
     renderSide();
   };
 
@@ -269,7 +266,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
    */
   const tagField = (label, type, key, opts = {}) => {
     const ids = opts.ids || validIds(scene.data[key]);
-    const save = opts.save || ((next) => saveList(key, next));
+    const save = opts.save || ((next) => saveTags(ids, next, { [key]: next }));
     const auto = autoSet();
     const pick = async () => {
       const items = store.list(type).map((e) => pickItem(e, {
@@ -350,24 +347,8 @@ export async function scenePage({ el, pid, params, refresh, query }) {
   // Lugares: uno o varios (una escena de tránsito pasa por más de uno), en el orden en que se
   // recorren. Se guardan en data.locations; data.locationId sigue llevando el primero.
   const locationField = () => {
-    const save = async (nextIds) => {
-      const prev = sceneLocationIds(scene);
-      const auto = autoSet();
-      const ignored = ignoredSet();
-      for (const id of nextIds) {
-        if (!prev.includes(id)) { auto.delete(id); ignored.delete(id); }
-      }
-      for (const id of prev) {
-        if (!nextIds.includes(id)) {
-          auto.delete(id);
-          if (isDetected(id)) ignored.add(id);
-        }
-      }
-      // Dejarlo vacío a propósito: que la detección no lo rellene con los lugares mencionados.
-      if (!nextIds.length) for (const l of store.list('location')) if (isDetected(l.id)) ignored.add(l.id);
-      await setData({ locations: nextIds, locationId: nextIds[0] || null, autoTags: [...auto], ignoredTags: [...ignored] });
-      renderSide();
-    };
+    // Dejarlo vacío a propósito: que la detección no lo rellene con los lugares mencionados.
+    const save = (nextIds) => saveTags(sceneLocationIds(scene), nextIds, locationsData(nextIds), nextIds.length ? [] : store.list('location').map((l) => l.id));
     return tagField(t('location.plural'), 'location', 'locations', { ids: sceneLocationIds(scene), save, hint: t('tags.locationsOrder') });
   };
 
@@ -645,7 +626,6 @@ export async function scenePage({ el, pid, params, refresh, query }) {
               clearTimeout(detectTimer);
               editor.destroy();
               await store.remove(scene.id);
-              store.logWordsSoon();
               location.hash = chapter ? `#/p/${pid}/chapters/${chapter.id}` : `#/p/${pid}/chapters`;
             } catch (err) { toast(errorText(err), 'error'); }
           } },

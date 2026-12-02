@@ -572,7 +572,8 @@ export default [
         ['dosije-projekta.docx', 'Sav radni materijal u jednom dokumentu.'],
       ] },
       { p: 'Knjiga, kartoni i dosije postoje da biste svoj rad mogli da čitate i bez aplikacije Creabel; za vraćanje su potrebni samo JSON i datoteke. Ne sadrži ono što je u [[data#trash|otpadu]], kao ni podešavanja aplikacije (tema, jezik, upozorenja), koja ne pripadaju projektu.' },
-      { tip: 'U sistemu Windows sve što izvezete (rezervne kopije, Word, EPUB…) čuva se u fascikli Preuzimanja: obaveštenje navodi ime datoteke i ima dugme koje je prikazuje u fascikli.' },
+      { tip: 'U sistemu Windows sve što izvezete (rezervne kopije, Word, EPUB…) čuva se u fascikli Preuzimanja: obaveštenje navodi ime datoteke i ima dugme koje je prikazuje u fascikli. Na Androidu Creabel pita gde da je sačuva: u telefonu, na kartici ili u oblaku.' },
+      { p: 'U **Podešavanja → Rezervne kopije** možete kopirati sve projekte odjednom, izabrati gde i uključiti **automatske kopije**: koliko često, koliko ih zadržati i na kom mestu. To može biti fascikla (disk, USB, mrežni disk ili fascikla u oblaku) ili WebDAV server (NAS, Nextcloud…). Prave se dok je Creabel otvoren i samo za ono što se promenilo; tu se vidi i kada je bila poslednja i da li nešto nije uspelo. Kopije projekata koji nisu otvoreni sadrže sve što treba za vraćanje, ali ne i dokumente za čitanje.' },
       { h: 'Vraćanje kopije', id: 'restore' },
       { steps: [
         'U odeljku „Vaši projekti“ pritisnite „Uvezi kopiju“.',
