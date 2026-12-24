@@ -116,6 +116,7 @@ records come from it. bibisco is free software under the same licence (GNU GPL v
 - `app/`: the interface (HTML, CSS and JavaScript, with no dependencies or build step).
 - `src-tauri/`: the native app ([Tauri 2](https://v2.tauri.app)): window, updates and
   permissions.
+- `tests/`: tests for everything that is not a screen: `npm test` (only needs Node.js 22 or later).
 - `scripts/` and `.github/workflows/`: automatic builds and releases with GitHub Actions.
 - `CHANGELOG.md`: the changes in each version (in Spanish).
 

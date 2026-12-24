@@ -84,6 +84,12 @@ sale: Google Play no deja a un particular pedir donaciones fuera de su sistema d
    (el `.msix`) y `google-play` (el `.aab`). Los artefactos se borran a los 90 días: si hace falta
    uno más tarde, se publica una versión nueva (las tiendas, además, solo aceptan versiones con un
    número mayor que la última que tienen).
+
+   También queda `android-mapping`, con el `mapping.txt` de esa versión. En Android el código va
+   reducido (R8), con los nombres acortados, y también salen así en el error que enseña «Ajustes →
+   Acerca de» si la aplicación se cierra sola. Para leerlo, con el SDK de Android:
+   `retrace mapping.txt error.txt`. Los errores que recoge Play Console ya salen traducidos: el
+   `.aab` lleva dentro el suyo.
 5. Las aplicaciones de Windows instaladas lo verán en su siguiente comprobación (al arrancar y
    cada seis horas) y ofrecerán actualizar.
 
@@ -92,7 +98,9 @@ de versiones, pero el actualizador no la ofrece.
 
 ## Versiones de prueba
 
-Cada subida a `main` lanza **Compilar (prueba)**. En la ejecución, **Artifacts**:
+Cada subida a `main` lanza **Compilar (prueba)**. Primero pasa las pruebas de `tests/` (las mismas
+que `npm test`): si falla alguna, no compila. Al publicar una versión también se pasan. En la
+ejecución, **Artifacts**:
 
 - `creabel-windows`: el instalador. Esta versión no se actualiza sola (no va firmada para el
   actualizador).
@@ -101,7 +109,11 @@ Cada subida a `main` lanza **Compilar (prueba)**. En la ejecución, **Artifacts*
 - `creabel-android`: un APK para teléfonos y tabletas ARM de 64 bits (casi todos). Para
   instalarlo hay que permitir «Instalar aplicaciones desconocidas». Si están las claves de
   Android, va firmado como el que se publica y cada prueba se instala encima de la anterior; si
-  no, es uno de depuración.
+  no, es uno de depuración. Si se ha tocado algo de Android (o Tauri o el lector de QR cambian de
+  versión), conviene probar con él el lector de QR, una copia de seguridad y exportar a PDF: el
+  código va reducido (R8) y un fallo así solo se ve en un teléfono. Lo que R8 tiene que conservar
+  está en `src-tauri/android/creabel.pro`.
+- `creabel-android-mapping`: para entender los errores de ese APK (ver `android-mapping` arriba).
 
 En el resumen de la ejecución (arriba de la página, al terminar) sale con qué certificado va
 firmado el APK, su huella SHA-256 y si está preparado para los teléfonos con páginas de memoria
