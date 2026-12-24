@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Salvataggio…',
   'save.error': 'Errore di salvataggio',
   'save.errorToast': 'Impossibile salvare le ultime modifiche.',
+  'save.closeWarning': 'Impossibile salvare le ultime modifiche. Se chiudi ora, andranno perse.',
+  'save.closeAnyway': 'Chiudi comunque',
 
   // ----- Navigazione -----
   'nav.main': 'Navigazione principale',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'questa versione dell’app non può connettersi ad altri computer.',
   'sync.error.hub': 'impossibile aprire la cartella condivisa ({message}). La porta è occupata?',
   'sync.error.other': 'errore: {message}',
+  'sync.error.oldPeer': 'l’altro computer non ha dimostrato di essere quello associato. Aggiorna Creabel su entrambi i dispositivi; se lo sono già, associali di nuovo.',
   'sync.conflictRevision': 'Versione in conflitto',
   'sync.conflictNote': 'Testo in conflitto: {name}',
   'sync.conflictTag': 'conflitto',
@@ -1971,6 +1974,7 @@ export default {
   'backup.neverAuto': 'Non è stato ancora fatto nessun backup automatico.',
   'backup.autoError': 'Il backup automatico non è riuscito ({date}): {error}',
   'backup.autoFailed': 'Impossibile fare il backup automatico: {error}',
+  'backup.autoMissing': 'Il backup automatico di «{name}» è stato salvato, ma non è stato possibile leggere questi file, che quindi non sono inclusi: {list}',
   'backup.perProject': 'Ultimo backup automatico di ogni progetto',
   'backup.err.notFound': 'La cartella non esiste o non è collegata.',
   'backup.err.denied': 'Non c’è il permesso di scrivere lì.',
@@ -2073,7 +2077,7 @@ export default {
   'sync.changed': 'Questo elemento è stato modificato da un altro dispositivo.',
   'sync.update': 'Aggiorna',
   'sync.conflictCopy': 'Questa scena veniva scritta contemporaneamente su un altro dispositivo. Ciò che hai scritto qui è stato salvato come revisione separata; confrontale da «Revisioni».',
-  'sync.conflictKept': 'Questo testo è stato modificato anche da un altro dispositivo. È stato conservato quello che avevi davanti.',
+  'sync.conflictKept': 'Questo testo è stato modificato anche da un altro dispositivo. È stato conservato quello che avevi davanti. L’altro è in Note, con l’etichetta «conflitto».',
   'revisions.conflictName': 'Copia di questo dispositivo ({date})',
   'revisions.notice': 'Stai modificando «{name}» (ultima modifica: {date}).',
   'revisions.noticeFinished': 'Stai modificando «{name}», di una scena completata.',

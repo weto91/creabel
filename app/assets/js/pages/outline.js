@@ -4,7 +4,7 @@ import { h, clear, icon } from '../dom.js';
 import { t, tn } from '../i18n.js';
 import { store } from '../store.js';
 import { btn, pageHeader, statusDot, confirmDialog, toast, errorText } from '../ui.js';
-import { chapterKind, chapterNumbers, chapterStatus, chapterWords, scenesOf, displayName, entityHref } from '../model.js';
+import { releaseChapters, chapterKind, chapterNumbers, chapterStatus, chapterWords, scenesOf, displayName, entityHref } from '../model.js';
 import { createScene } from './chapters.js';
 
 const KEY = 'creabel.outline';
@@ -121,7 +121,7 @@ export async function outlinePage({ el, pid }) {
     const index = list.findIndex((r) => r.e.id === e.id);
     await guard(async () => {
       // Al borrar una parte sus capítulos no se pierden: pasan a «sin parte».
-      if (e.type === 'part') for (const c of chaptersIn(e.id)) await store.update(c.id, { parent_id: null });
+      if (e.type === 'part') await releaseChapters(e.id);
       await store.remove(e.id);
       const next = list[index + 1] || list[index - 1];
       focusId = next && store.get(next.e.id) ? next.e.id : null;

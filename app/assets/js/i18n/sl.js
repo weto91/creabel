@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Shranjevanje …',
   'save.error': 'Napaka pri shranjevanju',
   'save.errorToast': 'Zadnjih sprememb ni bilo mogoče shraniti.',
+  'save.closeWarning': 'Zadnjih sprememb ni bilo mogoče shraniti. Če zdaj zaprete, bodo izgubljene.',
+  'save.closeAnyway': 'Vseeno zapri',
 
   // ----- Navigacija -----
   'nav.main': 'Glavna navigacija',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'ta različica aplikacije se ne more povezati z drugimi računalniki.',
   'sync.error.hub': 'mape v skupni rabi ni bilo mogoče odpreti ({message}). So vrata morda zasedena?',
   'sync.error.other': 'napaka: {message}',
+  'sync.error.oldPeer': 'drugi računalnik ni dokazal, da je tisti, s katerim ste seznanjeni. Posodobite Creabel v obeh napravah; če sta že posodobljeni, ju znova seznanite.',
   'sync.conflictRevision': 'Različica v sporu',
   'sync.conflictNote': 'Besedilo v sporu: {name}',
   'sync.conflictTag': 'spor',
@@ -2193,6 +2196,7 @@ export default {
   'backup.neverAuto': 'Nobena samodejna kopija še ni bila narejena.',
   'backup.autoError': 'Samodejna kopija ni uspela ({date}): {error}',
   'backup.autoFailed': 'Samodejne kopije ni bilo mogoče narediti: {error}',
+  'backup.autoMissing': 'Samodejna kopija »{name}« je shranjena, vendar teh datotek ni bilo mogoče prebrati in niso vključene: {list}',
   'backup.perProject': 'Zadnja samodejna kopija vsakega projekta',
   'backup.err.notFound': 'Mapa ne obstaja ali ni povezana.',
   'backup.err.denied': 'Ni dovoljenja za pisanje tja.',
@@ -2305,7 +2309,7 @@ export default {
   'sync.changed': 'To je bilo spremenjeno v drugi napravi.',
   'sync.update': 'Posodobi',
   'sync.conflictCopy': 'Ta prizor se je hkrati pisal v drugi napravi. Kar ste napisali tukaj, je shranjeno kot ločena različica; primerjate ju lahko v »Različice«.',
-  'sync.conflictKept': 'To besedilo je bilo spremenjeno tudi v drugi napravi. Ohranjeno je tisto, ki ste ga imeli pred seboj.',
+  'sync.conflictKept': 'To besedilo je bilo spremenjeno tudi v drugi napravi. Ohranjeno je tisto, ki ste ga imeli pred seboj. Drugo je v razdelku »Zapiski« z oznako »spor«.',
   'revisions.conflictName': 'Kopija iz te naprave ({date})',
   'revisions.notice': 'Spreminjate »{name}« (zadnja sprememba: {date}).',
   'revisions.noticeFinished': 'Spreminjate »{name}« v končanem prizoru.',

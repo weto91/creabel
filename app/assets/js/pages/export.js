@@ -6,6 +6,7 @@ import { t } from '../i18n.js';
 import { store } from '../store.js';
 import { slugify, formatNumber, htmlToText } from '../text.js';
 import { saveFile } from '../savefile.js';
+import { isAndroid } from '../platform.js';
 import { btn, pageHeader, toast, errorText } from '../ui.js';
 import { buildNovel, buildDossier } from '../export/build.js';
 import { toTxt, toHtml, toDocx, toEpub, printDocument, EXPORT_FONTS } from '../export/formats.js';
@@ -162,8 +163,9 @@ export async function exportPage({ el, pid }) {
       const opts = novel() ? job.opts : { ...job.opts, title: `${p.name} — ${t('export.dossier')}` };
       const suffix = !novel() ? '-dossier' : preset() === 'manuscript' ? '-manuscrito' : preset() === 'print' ? '-interior' : '';
       if (job.format === 'pdf') {
-        printDocument(blocks, opts);
-        toast(t(preset() === 'print' ? 'export.pdfPrintHint' : 'export.pdfHint'), 'info', 9000);
+        await printDocument(blocks, opts);
+        // (En Android no hay encabezados ni pies del navegador que quitar.)
+        toast(t(preset() === 'print' && !isAndroid ? 'export.pdfPrintHint' : 'export.pdfHint'), 'info', 9000);
         return;
       }
       const blob = { docx: toDocx, epub: toEpub, html: toHtml, txt: toTxt }[job.format](blocks, opts);

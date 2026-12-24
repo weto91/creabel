@@ -3,10 +3,10 @@
 import { h, clear, icon } from '../dom.js';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
-import { uid, htmlToText, escapeHtml } from '../text.js';
+import { uid, htmlToText } from '../text.js';
 import { createEditor } from '../editor.js';
 import { btn, addBtn, pageHeader, statusDot, statusPicker, promptDialog, confirmDialog, menuButton, notFound, titleInput, tabs, toast, errorText } from '../ui.js';
-import { CHARACTER_SECTIONS, characterStatus, displayName, questionsFor, characterSegments } from '../model.js';
+import { CHARACTER_SECTIONS, characterStatus, displayName, questionsFor, characterSegments, composeBody, joinTexts } from '../model.js';
 import { imagesPanel, eventsPanel, appearsPanel, autosaveDelay, traitsPanel, aliasesField, roleField, titleWithCode, lifeDatesPanel } from '../components.js';
 import { entityDetailPage } from './entities.js';
 import { exportEntityDialog } from '../export/sheet.js';
@@ -15,21 +15,6 @@ import { referencesPanel } from '../refs.js';
 import { notesPanel } from '../notes.js';
 import { relationsPanel } from '../sheetrelations.js';
 import { sheetImport } from '../elementio.js';
-
-/** Texto único con todo lo escrito de un personaje (para pasarlo a secundario). */
-function composeBody(c) {
-  let out = '';
-  for (const s of CHARACTER_SECTIONS) {
-    const sec = (c.data.sections || {})[s.key];
-    if (!sec) continue;
-    let html = sec.free || '';
-    if (s.interview && sec.mode !== 'free') {
-      html = questionsFor(s.key).map((q) => ((sec.answers || {})[q.k] ? `<p><b>${escapeHtml(q.text)}</b></p>${sec.answers[q.k]}` : '')).join('');
-    }
-    if (htmlToText(html)) out += `<p><b>${t('section.' + s.key)}</b></p>${html}`;
-  }
-  return out;
-}
 
 export async function characterPage(ctx) {
   const { el, pid, params, refresh } = ctx;
@@ -179,7 +164,7 @@ export async function characterPage(ctx) {
     { label: t('character.toSecondary'), icon: 'users', onClick: async () => {
       if (!(await confirmDialog(t('character.confirmToSecondary')))) return;
       dropEditor();
-      await store.update(c.id, { body: c.body || composeBody(c), data: { ...c.data, kind: 'secondary' } });
+      await store.update(c.id, { body: joinTexts(c.body, composeBody(c)), data: { ...c.data, kind: 'secondary' } });
       refresh();
     } },
     { label: t('common.delete'), icon: 'trash', danger: true, onClick: async () => {

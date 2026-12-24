@@ -12,7 +12,8 @@
 // (hold), los cambios en espera de los elementos y los de los datos del proyecto. flush() lo
 // guarda todo, así que es lo único que hay que llamar antes de cerrar, salir o exportar.
 import { api } from './api.js';
-import { uid, today, formatTimestamp } from './text.js';
+import { uid, today, formatTimestamp, htmlToText } from './text.js';
+import { splitPatch, applyTree, rebase } from './local/tree.js';
 import { t } from './i18n.js';
 
 const listeners = new Set();
@@ -24,6 +25,11 @@ let projectInflight = Promise.resolve();
 // Lo último que se sabe que tiene el servidor de cada elemento:
 // id -> { data (JSON), seq (número de cambio), bodySeq (número de cambio de su texto) }
 const synced = new Map();
+let opening = null; // el proyecto que se está abriendo
+let projectBase = '{}'; // los datos del proyecto (JSON) tal como están guardados
+// Textos de fichas y notas llegados de otro dispositivo que aún no se han puesto, porque puede
+// haber un editor abierto con el anterior: id -> { body, seq }. Ver settleTexts.
+const arrived = new Map();
 let saving = 0;
 let lastError = null;
 let wordTimer = null;
@@ -86,13 +92,32 @@ export const store = {
   hold(deliver) { buffers.add(deliver); },
   release(deliver) { buffers.delete(deliver); },
 
-  async open(pid) {
-    await this.flush();
-    const data = await api.get('projects/' + pid);
+  /**
+   * Abre un proyecto. Si mientras se lee se pide otro, gana el último y este lanza un error. Con
+   * `aside` (una copia desde «Tus proyectos») es al revés: cede ante cualquiera que esté abierto o
+   * abriéndose, porque es el que el usuario tiene delante.
+   */
+  async open(pid, { aside = false } = {}) {
+    const superseded = () => Object.assign(new Error('project changed'), { code: 'superseded' });
+    if (aside && (this.project || opening)) throw superseded();
+    const mine = aside ? null : (opening = {});
+    try {
+      await this.flush();
+      const data = await api.get('projects/' + pid);
+      if (opening !== mine || (aside && this.project)) throw superseded();
+      this._opened(data);
+    } finally {
+      if (mine && opening === mine) opening = null;
+    }
+  },
+
+  _opened(data) {
     this.project = data.project;
     this.project.data = objectify(this.project.data);
+    projectBase = JSON.stringify(this.project.data);
     this.entities = new Map();
     synced.clear();
+    arrived.clear();
     for (const e of data.entities) {
       e.data = objectify(e.data);
       this.entities.set(e.id, e);
@@ -115,6 +140,8 @@ export const store = {
     this.images = [];
     this.wordlog = [];
     synced.clear();
+    arrived.clear();
+    projectBase = '{}';
     this.seq = 0;
   },
 
@@ -199,9 +226,14 @@ export const store = {
     const payload = { ...patch };
     const base = synced.get(id);
     if ('data' in payload && base) {
-      const { patch: keys, remove } = diffData(JSON.parse(base.data), payload.data || {});
+      const before = JSON.parse(base.data);
+      const { patch: keys, remove } = diffData(before, payload.data || {});
       delete payload.data;
-      if (Object.keys(keys).length) payload.data_patch = keys;
+      // De las claves con partes (las secciones de un personaje…) van solo las que cambian: las
+      // demás pueden haber cambiado mientras tanto desde otro dispositivo.
+      const { patch: whole, deep } = splitPatch(before, keys);
+      if (Object.keys(whole).length) payload.data_patch = whole;
+      if (Object.keys(deep).length) payload.data_deep = deep;
       if (remove.length) payload.data_remove = remove;
     }
     // Con el texto va el número de cambio sobre el que se escribió: si ya no es el mismo, hay conflicto.
@@ -214,10 +246,13 @@ export const store = {
     const base = synced.get(id);
     if (!base) return;
     const data = { ...JSON.parse(base.data), ...(payload.data_patch || {}) };
+    for (const [key, diff] of Object.entries(payload.data_deep || {})) data[key] = applyTree(data[key], diff);
     for (const key of payload.data_remove || []) delete data[key];
     base.data = JSON.stringify(data);
-    if (res && res.seq) base.seq = Math.max(base.seq, res.seq);
-    if (res && res.body_seq && 'body' in payload) base.bodySeq = res.body_seq;
+    // Si entre lo que se conocía y este guardado había un cambio de otro dispositivo, el número no
+    // se da por visto: la siguiente pasada de sync() lo trae.
+    if (res && res.seq && !(res.prev_seq > base.seq)) base.seq = Math.max(base.seq, res.seq);
+    if (res && res.body_seq && 'body' in payload) { base.bodySeq = res.body_seq; arrived.delete(id); }
     // La fecha de modificación local sigue a la del servidor (la usa el aviso de «revisión de otro día»).
     const e = this.entities.get(id);
     if (e) e.updated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -265,7 +300,8 @@ export const store = {
    * El texto que se iba a guardar se escribió sobre una versión que otro dispositivo ya había
    * cambiado. En una escena no se pierde ninguno de los dos: el de este dispositivo se guarda
    * como una revisión aparte y la escena queda con el del otro. En los demás textos (fichas,
-   * notas) prevalece el de este dispositivo, que es el que el usuario tiene delante.
+   * notas) prevalece el de este dispositivo, que es el que el usuario tiene delante, y el del otro
+   * se guarda en una nota enlazada con la ficha (como hace el motor al sincronizar).
    */
   async _resolveConflict(id, patch) {
     const e = this.entities.get(id);
@@ -273,13 +309,25 @@ export const store = {
     const server = await api.get('entities/' + id);
     const base = synced.get(id) || snapshot(server);
     synced.set(id, base);
-    base.bodySeq = server.body_seq || 0;
+    // La versión del servidor se da por vista cuando los dos textos están a salvo: si falla la
+    // copia, el siguiente intento vuelve a chocar en lugar de pisarla.
+    const seen = () => { base.bodySeq = server.body_seq || 0; };
     const { body, words, chars, ...rest } = patch;
 
     if (e.type !== 'revision') {
+      const other = server.body || '';
+      let note = null;
+      if (htmlToText(other).trim() && other !== (patch.body || '')) {
+        const when = formatTimestamp(new Date().toISOString().slice(0, 19).replace('T', ' '));
+        note = await this.create('note', {
+          name: `${t('sync.conflictNote', { name: e.name || '' })} (${when})`, body: other,
+          data: { links: [id], tags: [t('sync.conflictTag')] },
+        });
+      }
+      seen();
       const payload = this._payload(id, patch); // lleva ya el número de cambio actual: no volverá a chocar
       this._saved(id, payload, await api.post('entities/' + id, payload));
-      this.emit({ type: 'conflict', id, kept: 'local' });
+      this.emit({ type: 'conflict', id, kept: 'local', copy: note ? note.id : null });
       return;
     }
 
@@ -290,6 +338,7 @@ export const store = {
       name: t('revisions.conflictName', { date: formatTimestamp(new Date().toISOString().slice(0, 19).replace('T', ' ')) }),
       body: body || '', words: words != null ? words : e.words, chars: chars != null ? chars : e.chars,
     });
+    seen();
     // La revisión vuelve a tener el texto del servidor; la escena, su recuento.
     Object.assign(e, { body: server.body || '', words: server.words || 0, chars: server.chars || 0 });
     const scene = this.entities.get(e.parent_id);
@@ -303,7 +352,7 @@ export const store = {
     this.emit({ type: 'conflict', id, kept: 'both', copy: copy.id });
   },
 
-  /** Envía todo lo pendiente y espera a que termine. Devuelve false si algo no se pudo guardar. */
+  /** Envía todo lo pendiente y espera a que termine. Devuelve false (no lanza) si algo no se pudo guardar. */
   async flush() {
     for (const deliver of [...buffers]) {
       buffers.delete(deliver);
@@ -314,7 +363,7 @@ export const store = {
     await Promise.all(ids.map((id) => this._flushOne(id)));
     await Promise.all([...inflight.values()].map((p) => p.catch(() => {})));
     if (wordTimer) await this.logWords();
-    return !lastError;
+    return !lastError && !this.hasPending();
   },
 
   /** Manda a la papelera un elemento y todo lo que cuelga de él. */
@@ -360,8 +409,17 @@ export const store = {
   _projectSaved(updated) {
     if (!this.project || this.project.id !== updated.id) return;
     const waiting = projectPending && projectPending.pid === updated.id ? projectPending.data : {};
-    Object.assign(this.project, updated, { data: { ...objectify(updated.data), ...waiting } });
+    const saved = objectify(updated.data);
+    if (Object.keys(waiting).length) projectPending.data = rebase(JSON.parse(projectBase), waiting, saved);
+    projectBase = JSON.stringify(saved);
+    Object.assign(this.project, updated, { data: { ...saved, ...(Object.keys(waiting).length ? projectPending.data : {}) } });
     this.emit({ type: 'project' });
+  },
+
+  /** Cómo se envían unas claves de los datos del proyecto: de las que tienen partes, solo lo cambiado. */
+  _projectPayload(pid, data) {
+    const { patch, deep } = splitPatch(this.project && this.project.id === pid ? JSON.parse(projectBase) : {}, data);
+    return { data_patch: patch, ...(Object.keys(deep).length ? { data_deep: deep } : {}) };
   },
 
   /**
@@ -381,7 +439,7 @@ export const store = {
     }
     if (before) projectPending = null;
     try {
-      await this.updateProject({ data_patch: data });
+      await this.updateProject(this._projectPayload(pid, data));
     } catch (err) {
       // Lo que ya estaba en espera no se pierde por que falle lo de ahora.
       if (before) projectPending = { pid, data: { ...before.data, ...(projectPending ? projectPending.data : {}) }, timer: projectPending ? projectPending.timer : null };
@@ -399,7 +457,7 @@ export const store = {
     this.emit({ type: 'save' });
     const run = projectInflight.then(async () => {
       try {
-        this._projectSaved(await api.post('projects/' + p.pid, { data_patch: p.data }));
+        this._projectSaved(await api.post('projects/' + p.pid, this._projectPayload(p.pid, p.data)));
         lastError = null;
       } catch (err) {
         lastError = err;
@@ -450,6 +508,7 @@ export const store = {
         if (p) { clearTimeout(p.timer); pending.delete(r.id); }
         this.entities.delete(r.id);
         synced.delete(r.id);
+        arrived.delete(r.id);
         changed.push(r.id);
         continue;
       }
@@ -463,23 +522,23 @@ export const store = {
       const p = pending.get(r.id);
       const mine = p ? p.patch : {};
       // Datos: lo que llega, más las claves cambiadas aquí que aún no se han enviado.
-      const { patch: keys, remove } = diffData(base ? JSON.parse(base.data) : {}, local.data || {});
-      const data = { ...r.data, ...keys };
+      const before = base ? JSON.parse(base.data) : {};
+      const { patch: keys, remove } = diffData(before, local.data || {});
+      const data = { ...r.data, ...rebase(before, keys, r.data) };
       for (const key of remove) delete data[key];
       for (const field of ['parent_id', 'position', 'name', 'status', 'words', 'chars', 'updated_at']) {
         if (!(field in mine)) local[field] = r[field];
       }
       // El texto de las revisiones no viaja aquí (se pide al abrir la escena) y su número de
       // cambio solo se actualiza al leerlo: así, escribir sobre un texto viejo da conflicto.
+      // Con los demás textos pasa lo mismo mientras no se vuelva a pintar la página: el editor
+      // que los tenga abiertos sigue enseñando el anterior. El nuevo espera a settleTexts().
       const isRevision = r.type === 'revision';
       const bodyMoved = !base || (r.body_seq || 0) !== base.bodySeq;
-      if (!isRevision && !('body' in mine)) local.body = r.body;
+      if (!isRevision && bodyMoved && !('body' in mine)) arrived.set(r.id, { body: r.body || '', seq: r.body_seq || 0 });
       local.data = data;
       if (p && 'data' in p.patch) p.patch.data = data;
-      synced.set(r.id, {
-        data: JSON.stringify(r.data), seq: r.seq || 0,
-        bodySeq: isRevision || 'body' in mine ? (base ? base.bodySeq : 0) : r.body_seq || 0,
-      });
+      synced.set(r.id, { data: JSON.stringify(r.data), seq: r.seq || 0, bodySeq: base ? base.bodySeq : 0 });
       if (isRevision && bodyMoved) local.bodyStale = true;
       changed.push(r.id);
     }
@@ -499,6 +558,21 @@ export const store = {
       changed.push(this.project.id);
     }
     return changed;
+  },
+
+  /**
+   * Pone en su sitio los textos llegados de otros dispositivos. Se llama al pintar una página,
+   * cuando ya no queda abierto ningún editor con el texto anterior (y con todo guardado).
+   */
+  settleTexts() {
+    for (const [id, { body, seq }] of arrived) {
+      const e = this.entities.get(id);
+      const base = synced.get(id);
+      const p = pending.get(id);
+      if (p && 'body' in p.patch) continue; // no se ha podido guardar lo de aquí: decidirá el conflicto
+      if (e && base) { e.body = body; base.bodySeq = seq; }
+      arrived.delete(id);
+    }
   },
 
   /** Lee del servidor el texto de un elemento (el de las revisiones no viene con el proyecto). */
@@ -559,8 +633,14 @@ export const store = {
     return this.update(scene.id, { data: { ...scene.data, activeRevision: id }, words: rev ? rev.words : 0, chars: rev ? rev.chars : 0 });
   },
 
-  /** Map idEscena -> HTML de su revisión en uso. Solo se pide al servidor el texto de esas revisiones. */
-  async sceneTexts() {
+  /**
+   * Map idEscena -> HTML de su revisión en uso. Solo se pide al servidor el texto de esas
+   * revisiones. `toEdit`: se van a escribir cambios sobre lo leído (buscar y reemplazar). Solo
+   * entonces se apunta la versión leída: si la anotara también una copia de seguridad o una
+   * exportación, la escena abierta en el editor pasaría por escrita sobre un texto que no enseña,
+   * y lo llegado de otro dispositivo se perdería sin aviso.
+   */
+  async sceneTexts({ toEdit = false } = {}) {
     await this.flush();
     const activeOf = new Map(); // idEscena -> idRevisión en uso
     for (const scene of this.list('scene')) {
@@ -572,7 +652,7 @@ export const store = {
       const bodies = await api.post(`projects/${this.project.id}/bodies`, { ids: [...activeOf.values()] });
       for (const b of bodies) {
         byId.set(b.id, b.body || '');
-        // Se acaba de leer el texto: cualquier cambio posterior se hace sobre esta versión.
+        if (!toEdit) continue;
         const base = synced.get(b.id);
         if (base && b.body_seq != null) base.bodySeq = b.body_seq;
       }

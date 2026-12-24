@@ -3,33 +3,163 @@
 // subconjunto de WebDAV que usa Creabel para sincronizar (PROPFIND, GET, PUT, MKCOL, DELETE),
 // así que el móvil se sincroniza con el PC igual que con un servidor WebDAV.
 //
-// Seguridad: cada petición debe llevar el código del emparejamiento (Authorization: Bearer);
-// las rutas solo admiten letras, números, punto, guion y guion bajo (nada de «..»), y no se
-// sirve nada fuera de la carpeta `hub`. El servidor solo está abierto mientras el usuario lo
-// tenga activado en Ajustes → Sincronización.
+// Seguridad: el código del emparejamiento lo conocen los dos, pero no viaja nunca (la otra mitad
+// está en local/hubauth.js):
+//  1. el dispositivo saluda (GET /creabel-hello?n=<número al azar>) y se le contesta con otro número
+//     (s) y una prueba de que se conoce el código: HMAC(código, «hello», n, s). Un equipo que se haga
+//     pasar por este no puede darla, y el dispositivo no le envía nada;
+//  2. con los dos números sale la clave de esa conexión, HMAC(código, «session», n, s), y con ella
+//     van firmadas las peticiones («Authorization: Creabel1 <s>.<cuenta>.<huella>.<firma>»: método,
+//     ruta, una cuenta que no se repite y la huella SHA-256 del contenido) y las respuestas
+//     (cabecera x-creabel-mac).
+// Además, las rutas solo admiten letras, números, punto, guion y guion bajo (nada de «..»), y no se
+// sirve nada fuera de la carpeta `hub`. El servidor solo está abierto mientras el usuario lo tenga
+// activado en Ajustes → Sincronización.
+//
+// Cada petición se atiende en su propio hilo: un móvil que se queda sin wifi a mitad de un envío deja
+// el suyo esperando, pero no a los demás dispositivos.
 //
 // Descubrimiento: el router puede dar al PC otra dirección (DHCP) y entonces la que guardó el
 // móvil al emparejarse deja de valer. Por eso, mientras comparte, el PC también escucha en UDP
 // (mismo número de puerto) la pregunta «¿dónde estás?» que el móvil lanza a toda la red, y
 // contesta solo si trae la huella de su código (MD5 de «creabel:<código>», calculada en la
-// interfaz): el código en sí nunca viaja por difusión. El móvil toma la dirección de quien
-// contesta y la guarda. Mensajes: «CREABEL?1 <huella>» y «CREABEL!1 <huella> <puerto>».
+// interfaz). El móvil saluda a quien contesta (ver arriba) y, si demuestra que tiene el código,
+// guarda su dirección. Mensajes: «CREABEL?1 <huella>» y «CREABEL!1 <huella> <puerto>».
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::Read;
 use std::net::{SocketAddr, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, State};
 use tiny_http::{Header, Request, Response, Server};
 
-/// El servidor abierto: en qué puerto, con qué código y los hilos que atienden.
+/// Peticiones que se atienden a la vez. Las que llevan más de STUCK se dan por colgadas y no cuentan.
+const MAX_ACTIVE: usize = 16;
+const STUCK: Duration = Duration::from_secs(300);
+/// Hilos en total, contando los colgados.
+const MAX_THREADS: usize = 128;
+/// Lo más grande que se acepta en un envío.
+const MAX_BODY: u64 = 512 * 1024 * 1024;
+/// Conexiones reconocidas que se recuerdan, y cuánto puede desordenarse la cuenta de sus peticiones.
+const MAX_SESSIONS: usize = 128;
+const WINDOW: u64 = 1024;
+
+fn sign(key: &[u8], parts: &[&str]) -> [u8; 32] {
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC admite claves de cualquier longitud");
+    mac.update(parts.join("\n").as_bytes());
+    mac.finalize().into_bytes().into()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn print_of(body: &[u8]) -> String {
+    hex(&Sha256::digest(body))
+}
+
+/// Compara dos textos tardando siempre lo mismo, para que el tiempo no diga cuánto se ha acertado.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
+}
+
+/// Una conexión reconocida: su clave y las cuentas ya usadas (una petición no vale dos veces).
+struct Session {
+    key: [u8; 32],
+    highest: u64,
+    seen: HashSet<u64>,
+    /// Ha llegado alguna petición bien firmada: al otro lado también tienen el código.
+    proved: bool,
+    last: Instant,
+}
+
+/// Una petición admitida: con qué se firma la respuesta y qué huella tiene que tener el contenido.
+struct Pass {
+    key: [u8; 32],
+    count: String,
+    print: String,
+}
+
+/// Quién puede entrar: el código del emparejamiento y las conexiones reconocidas.
+struct Gate {
+    token: RwLock<String>,
+    sessions: Mutex<HashMap<String, Session>>,
+}
+
+impl Gate {
+    fn new(token: String) -> Self {
+        Gate { token: RwLock::new(token), sessions: Mutex::new(HashMap::new()) }
+    }
+
+    /// Cambia el código. Las conexiones hechas con el anterior dejan de valer.
+    fn renew(&self, token: String) -> Result<(), String> {
+        let mut current = self.token.write().map_err(|_| "estado bloqueado".to_string())?;
+        if *current != token {
+            *current = token;
+            self.sessions.lock().map_err(|_| "estado bloqueado".to_string())?.clear();
+        }
+        Ok(())
+    }
+
+    /// Contesta a un saludo: { s, proof }. None si el número no tiene la forma debida.
+    fn hello(&self, n: &str) -> Option<String> {
+        if n.len() != 32 || !n.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let mut bytes = [0u8; 16];
+        getrandom::getrandom(&mut bytes).ok()?;
+        let s = hex(&bytes);
+        // (El código queda cogido hasta el final, para que no cambie a mitad: ver renew.)
+        let token = self.token.read().ok()?;
+        if token.is_empty() {
+            return None;
+        }
+        let proof = hex(&sign(token.as_bytes(), &["hello", n, &s]));
+        let key = sign(token.as_bytes(), &["session", n, &s]);
+        let mut sessions = self.sessions.lock().ok()?;
+        while sessions.len() >= MAX_SESSIONS {
+            // Sobra la que lleva más tiempo sin usarse; antes, las que solo han saludado.
+            let oldest = sessions.iter().min_by_key(|(_, x)| (x.proved, x.last)).map(|(id, _)| id.clone())?;
+            sessions.remove(&oldest);
+        }
+        sessions.insert(s.clone(), Session { key, highest: 0, seen: HashSet::new(), proved: false, last: Instant::now() });
+        Some(format!("{{\"s\":\"{}\",\"proof\":\"{}\"}}", s, proof))
+    }
+
+    /// Mira la firma de una petición. None: no se admite.
+    fn admit(&self, authorization: &str, method: &str, path: &str) -> Option<Pass> {
+        let mut parts = authorization.strip_prefix("Creabel1 ")?.split('.');
+        let (s, count, print, mac) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+        let number: u64 = count.parse().ok()?;
+        let mut sessions = self.sessions.lock().ok()?;
+        let session = sessions.get_mut(s)?;
+        if !same(mac, &hex(&sign(&session.key, &["req", method, path, count, print]))) {
+            return None;
+        }
+        if number.saturating_add(WINDOW) <= session.highest || !session.seen.insert(number) {
+            return None;
+        }
+        let highest = session.highest.max(number);
+        session.highest = highest;
+        session.seen.retain(|x| x.saturating_add(WINDOW) > highest);
+        session.proved = true;
+        session.last = Instant::now();
+        Some(Pass { key: session.key, count: count.to_string(), print: print.to_string() })
+    }
+}
+
+/// El servidor abierto: en qué puerto, quién puede entrar y los hilos que atienden.
 struct Running {
     server: Arc<Server>,
     port: u16,
-    token: Arc<RwLock<String>>,
+    gate: Arc<Gate>,
     key: Arc<RwLock<String>>,
     stop: Arc<AtomicBool>,
     worker: JoinHandle<()>,
@@ -102,7 +232,7 @@ pub async fn hub_start(app: AppHandle, state: State<'_, HubState>, port: u16, to
     // Ya está abierta en ese puerto: solo cambia el código.
     if let Some(run) = guard.as_ref() {
         if run.port == port {
-            *run.token.write().map_err(|_| "estado bloqueado".to_string())? = token;
+            run.gate.renew(token)?;
             *run.key.write().map_err(|_| "estado bloqueado".to_string())? = key;
             return Ok(());
         }
@@ -126,19 +256,58 @@ pub async fn hub_start(app: AppHandle, state: State<'_, HubState>, port: u16, to
         }
     }
     let server = server.ok_or(last)?;
-    let token = Arc::new(RwLock::new(token));
-    let (srv, tok) = (server.clone(), token.clone());
-    let worker = thread::spawn(move || {
-        for request in srv.incoming_requests() {
-            let current = tok.read().map(|t| t.clone()).unwrap_or_default();
-            handle(&root, &current, request);
-        }
-    });
-    let key = Arc::new(RwLock::new(key));
+    let gate = Arc::new(Gate::new(token));
     let stop = Arc::new(AtomicBool::new(false));
+    let worker = {
+        let (server, gate, stop) = (server.clone(), gate.clone(), stop.clone());
+        thread::spawn(move || attend(&server, &Arc::new(root), &gate, &stop))
+    };
+    let key = Arc::new(RwLock::new(key));
     let responder = start_responder(port, key.clone(), stop.clone());
-    *guard = Some(Running { server, port, token, key, stop, worker, responder });
+    *guard = Some(Running { server, port, gate, key, stop, worker, responder });
     Ok(())
+}
+
+/// Reparte las peticiones, cada una a su hilo. Esos hilos no tienen el servidor: aunque alguno se
+/// quede colgado, al cerrar se suelta el puerto igual.
+fn attend(server: &Server, root: &Arc<PathBuf>, gate: &Arc<Gate>, stop: &AtomicBool) {
+    let active: Arc<Mutex<HashMap<u64, Instant>>> = Arc::new(Mutex::new(HashMap::new()));
+    let mut next = 0u64;
+    while !stop.load(Ordering::Relaxed) {
+        let request = match server.recv_timeout(Duration::from_millis(400)) {
+            Ok(Some(request)) => request,
+            Ok(None) => continue,
+            Err(_) => {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+        };
+        let (working, total) = active
+            .lock()
+            .map(|a| (a.values().filter(|since| since.elapsed() < STUCK).count(), a.len()))
+            .unwrap_or((0, 0));
+        if working >= MAX_ACTIVE || total >= MAX_THREADS {
+            reply(request, Answer::empty(503), None);
+            continue;
+        }
+        next += 1;
+        let id = next;
+        if let Ok(mut a) = active.lock() {
+            a.insert(id, Instant::now());
+        }
+        let (root, gate, list) = (root.clone(), gate.clone(), active.clone());
+        let started = thread::Builder::new().spawn(move || {
+            handle(&root, &gate, request);
+            if let Ok(mut a) = list.lock() {
+                a.remove(&id);
+            }
+        });
+        if started.is_err() {
+            if let Ok(mut a) = active.lock() {
+                a.remove(&id);
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -365,15 +534,28 @@ fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("cabecera válida")
 }
 
-fn reply(request: Request, status: u16, body: Vec<u8>, content_type: &str) {
-    let response = Response::from_data(body)
-        .with_status_code(status)
-        .with_header(header("Content-Type", content_type));
-    let _ = request.respond(response);
+/// Lo que se va a contestar.
+struct Answer {
+    status: u16,
+    body: Vec<u8>,
+    kind: &'static str,
 }
 
-fn empty(request: Request, status: u16) {
-    reply(request, status, Vec::new(), "text/plain; charset=utf-8");
+impl Answer {
+    fn empty(status: u16) -> Self {
+        Answer { status, body: Vec::new(), kind: "text/plain; charset=utf-8" }
+    }
+}
+
+/// Envía la respuesta, firmada si la petición venía de una conexión reconocida.
+fn reply(request: Request, answer: Answer, pass: Option<&Pass>) {
+    let Answer { status, body, kind } = answer;
+    let seal = pass.map(|p| hex(&sign(&p.key, &["res", &p.count, &status.to_string(), &print_of(&body)])));
+    let mut response = Response::from_data(body).with_status_code(status).with_header(header("Content-Type", kind));
+    if let Some(seal) = seal {
+        response = response.with_header(header("x-creabel-mac", &seal));
+    }
+    let _ = request.respond(response);
 }
 
 /// Ruta pedida, dentro de la carpeta compartida. None si trae algo no permitido.
@@ -402,111 +584,121 @@ fn href_of(rel: &Path, dir: bool) -> String {
     href
 }
 
-fn entry_xml(href: &str, dir: bool) -> String {
+/// Una entrada de la lista. De los archivos va también el tamaño: así se ve si alguno está a medias.
+fn entry_xml(href: &str, path: &Path) -> String {
+    let dir = path.is_dir();
+    let size = if dir { None } else { path.metadata().ok().map(|m| m.len()) };
     format!(
-        "<d:response><d:href>{}</d:href><d:propstat><d:prop><d:resourcetype>{}</d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
+        "<d:response><d:href>{}</d:href><d:propstat><d:prop><d:resourcetype>{}</d:resourcetype>{}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
         href,
-        if dir { "<d:collection/>" } else { "" }
+        if dir { "<d:collection/>" } else { "" },
+        size.map(|n| format!("<d:getcontentlength>{}</d:getcontentlength>", n)).unwrap_or_default()
     )
 }
 
-fn handle(root: &Path, token: &str, mut request: Request) {
-    let expected = format!("Bearer {}", token);
-    let authorized = !token.is_empty()
-        && request
-            .headers()
-            .iter()
-            .any(|h| h.field.equiv("Authorization") && h.value.as_str() == expected);
-    if !authorized {
-        empty(request, 401);
+/// Atiende una petición: el saludo o, si viene bien firmada, lo que pida.
+fn handle(root: &Path, gate: &Gate, mut request: Request) {
+    let method = request.method().to_string().to_ascii_uppercase();
+    let url = request.url().to_string();
+    let (path, query) = url.split_once('?').unwrap_or((url.as_str(), ""));
+    if method == "GET" && path == "/creabel-hello" {
+        let answer = match gate.hello(query.strip_prefix("n=").unwrap_or("")) {
+            Some(json) => Answer { status: 200, body: json.into_bytes(), kind: "application/json" },
+            None => Answer::empty(400),
+        };
+        reply(request, answer, None);
         return;
     }
-    let rel = match safe_path(request.url()) {
-        Some(p) => p,
+    let authorization = request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Authorization"))
+        .map(|h| h.value.as_str().to_string())
+        .unwrap_or_default();
+    let pass = match gate.admit(&authorization, &method, path) {
+        Some(pass) => pass,
         None => {
-            empty(request, 400);
+            reply(request, Answer::empty(401), None);
             return;
         }
     };
-    let full = root.join(&rel);
-    let method = request.method().to_string().to_ascii_uppercase();
-    match method.as_str() {
+    let mut body = Vec::new();
+    let read = request.as_reader().take(MAX_BODY + 1).read_to_end(&mut body);
+    let answer = if read.is_err() || print_of(&body) != pass.print {
+        Answer::empty(if body.len() as u64 > MAX_BODY { 413 } else { 400 })
+    } else {
+        match safe_path(path) {
+            Some(rel) => serve(root, &rel, &method, &body),
+            None => Answer::empty(400),
+        }
+    };
+    reply(request, answer, Some(&pass));
+}
+
+/// Hace lo que pide una petición ya admitida.
+fn serve(root: &Path, rel: &Path, method: &str, body: &[u8]) -> Answer {
+    // Dos envíos del mismo archivo a la vez no pueden escribir en el mismo temporal.
+    static PARTIAL: AtomicU64 = AtomicU64::new(0);
+    let full = root.join(rel);
+    match method {
         "GET" => {
-            if full.is_file() {
-                match fs::read(&full) {
-                    Ok(data) => reply(request, 200, data, "application/octet-stream"),
-                    Err(_) => empty(request, 500),
-                }
-            } else {
-                empty(request, 404);
+            if !full.is_file() {
+                return Answer::empty(404);
+            }
+            match fs::read(&full) {
+                Ok(data) => Answer { status: 200, body: data, kind: "application/octet-stream" },
+                Err(_) => Answer::empty(500),
             }
         }
         "PUT" => {
-            let mut body = Vec::new();
-            if request.as_reader().read_to_end(&mut body).is_err() {
-                empty(request, 400);
-                return;
-            }
             if let Some(parent) = full.parent() {
                 let _ = fs::create_dir_all(parent);
             }
             // Se escribe aparte y se cambia de nombre al final: nunca queda un archivo a medias.
             let name = full.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let tmp = full.with_file_name(format!("{}.parcial", name));
-            match fs::write(&tmp, &body).and_then(|_| fs::rename(&tmp, &full)) {
-                Ok(_) => empty(request, 201),
+            let tmp = full.with_file_name(format!("{}.{}.parcial", name, PARTIAL.fetch_add(1, Ordering::Relaxed)));
+            match fs::write(&tmp, body).and_then(|_| fs::rename(&tmp, &full)) {
+                Ok(_) => Answer::empty(201),
                 Err(_) => {
                     let _ = fs::remove_file(&tmp);
-                    empty(request, 500)
+                    Answer::empty(500)
                 }
             }
         }
         "DELETE" => {
-            let result = if full.is_dir() {
-                fs::remove_dir_all(&full)
-            } else {
-                fs::remove_file(&full)
-            };
-            empty(request, if result.is_ok() { 204 } else { 404 });
+            let result = if full.is_dir() { fs::remove_dir_all(&full) } else { fs::remove_file(&full) };
+            Answer::empty(if result.is_ok() { 204 } else { 404 })
         }
         "MKCOL" => {
             if full.exists() {
-                empty(request, 405);
-            } else {
-                match fs::create_dir_all(&full) {
-                    Ok(_) => empty(request, 201),
-                    Err(_) => empty(request, 500),
-                }
+                return Answer::empty(405);
             }
+            Answer::empty(if fs::create_dir_all(&full).is_ok() { 201 } else { 500 })
         }
         "PROPFIND" => {
             if !full.exists() {
-                empty(request, 404);
-                return;
+                return Answer::empty(404);
             }
             let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?><d:multistatus xmlns:d=\"DAV:\">");
-            xml.push_str(&entry_xml(&href_of(&rel, full.is_dir()), full.is_dir()));
+            xml.push_str(&entry_xml(&href_of(rel, full.is_dir()), &full));
             if full.is_dir() {
                 // Si no se puede leer, es un error: una lista vacía querría decir que no hay nada.
                 let entries = match fs::read_dir(&full) {
                     Ok(entries) => entries,
-                    Err(_) => {
-                        empty(request, 500);
-                        return;
-                    }
+                    Err(_) => return Answer::empty(500),
                 };
                 for entry in entries.flatten() {
                     let name = entry.file_name().to_string_lossy().to_string();
                     if name.ends_with(".parcial") {
                         continue;
                     }
-                    let is_dir = entry.path().is_dir();
-                    xml.push_str(&entry_xml(&href_of(&rel.join(&name), is_dir), is_dir));
+                    let path = entry.path();
+                    xml.push_str(&entry_xml(&href_of(&rel.join(&name), path.is_dir()), &path));
                 }
             }
             xml.push_str("</d:multistatus>");
-            reply(request, 207, xml.into_bytes(), "application/xml; charset=utf-8");
+            Answer { status: 207, body: xml.into_bytes(), kind: "application/xml; charset=utf-8" }
         }
-        _ => empty(request, 405),
+        _ => Answer::empty(405),
     }
 }

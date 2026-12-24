@@ -89,6 +89,7 @@ async function navigate(opts) {
   }
   await store.flush();
   if (mine !== token) return;
+  store.settleTexts(); // ya no hay ningún editor abierto: los textos llegados de otros dispositivos, a su sitio
 
   const raw = location.hash.replace(/^#\/?/, '');
   const [pathname, qs] = raw.split('?');

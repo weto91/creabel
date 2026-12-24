@@ -4,7 +4,7 @@ import { h, clear, icon } from '../dom.js';
 import { t, tn } from '../i18n.js';
 import { store } from '../store.js';
 import { api } from '../api.js';
-import { excerpt } from '../text.js';
+import { excerpt, htmlToText } from '../text.js';
 import { createEditor } from '../editor.js';
 import {
   btn, pageHeader, emptyState, statusDot, statusPicker, promptDialog, confirmDialog, pickDialog,
@@ -17,7 +17,7 @@ import { IO_TYPES } from '../export/elements.js';
 import { exportRelationsDialog } from '../export/relations.js';
 import {
   ENTITY_TYPES, displayName, entityHref, visibleTraits, characterSegments, STRAND_LEVELS, STRAND_KINDS, strandLevel, strandKind,
-  locationDetail, customType, customSummary, searchText, RELATION_TYPES, hasStatus,
+  locationDetail, customType, customSummary, searchText, RELATION_TYPES, hasStatus, composeBody, joinTexts,
 } from '../model.js';
 import { relationsPanel } from '../sheetrelations.js';
 import { exportEntityDialog } from '../export/sheet.js';
@@ -216,10 +216,13 @@ export function entityDetailPage(type) {
       type === 'character' ? { label: t('character.toMain'), icon: 'user', onClick: async () => {
         editor.flush();
         const sections = { ...(e.data.sections || {}) };
-        if (e.body && !(sections.personal && sections.personal.free)) {
-          sections.personal = { ...(sections.personal || {}), mode: 'free', free: e.body };
+        // El texto va a «Datos personales», junto con lo que ya hubiera. Si es el que se compuso con
+        // las secciones al pasarlo a secundario y no se ha tocado, ya está en ellas.
+        if (htmlToText(e.body) && htmlToText(e.body) !== htmlToText(composeBody(e))) {
+          const personal = sections.personal || {};
+          sections.personal = { ...personal, mode: 'free', free: joinTexts(personal.free, e.body) };
         }
-        await store.update(e.id, { data: { ...e.data, kind: 'main', sections } });
+        await store.update(e.id, { body: '', data: { ...e.data, kind: 'main', sections } });
         refresh();
       } } : null,
       { label: t('common.delete'), icon: 'trash', danger: true, onClick: remove },

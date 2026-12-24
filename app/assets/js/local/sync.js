@@ -20,7 +20,8 @@
 //    le envía todo el proyecto otra vez.
 //  - Un archivo solo se da por recibido si se ha leído entero. El que llega a medias (otro
 //    dispositivo lo está escribiendo) se vuelve a pedir en la siguiente sincronización y, mientras
-//    tanto, no se borra al resumir.
+//    tanto, no se borra al resumir. Y el que se quedó a medias en el destino lo vuelve a enviar
+//    cualquiera que lo tenga entero.
 import { md5 } from '../md5.js';
 import { newId } from './engine.js';
 
@@ -57,13 +58,14 @@ export async function syncProject(engine, transport, target, pid) {
   const st = engine.kvGet(stateKey(target, pid)) || { published: '', applied: [] };
   const applied = new Set(st.applied || []);
   const wanted = new Set(st.wanted || []); // imágenes que aún no se han podido traer
+  const sentFiles = new Set(); // archivos enviados en esta pasada
   const result = { pid, sent: 0, received: 0, merged: 0, files: 0, partial: 0 };
 
   // 1. Lo que hay en el destino, y si es el de la última vez.
   const listing = await transport.list(`${base}/cambios`);
   const changes = listing.filter(isJson).map((f) => 'cambios/' + f.name);
   const snaps = (await transport.list(`${base}/instantaneas`)).filter(isJson).map((f) => 'instantaneas/' + f.name);
-  const remoteFiles = new Set((await transport.list(`${base}/archivos`)).filter((f) => !f.dir).map((f) => f.name));
+  const remoteFiles = new Map((await transport.list(`${base}/archivos`)).filter((f) => !f.dir).map((f) => [f.name, f.size]));
   const present = new Set([...changes, ...snaps]);
   // Si dos dispositivos la ponen a la vez quedan dos: cuenta siempre la primera.
   let origin = listing.filter(isOrigin).map((f) => f.name).sort()[0];
@@ -84,14 +86,38 @@ export async function syncProject(engine, transport, target, pid) {
     result.files++;
   };
 
+  /**
+   * Vuelve a enviar los archivos que en el destino faltan o se quedaron a medias, si aquí están
+   * enteros. Lo que se compara es el tamaño, cuando el destino lo dice. `st.resent` recuerda el
+   * que decía al reenviar cada uno: hay servidores que no dan el real, y no hay que insistir.
+   */
+  const repair = async () => {
+    const resent = {};
+    for (const { name, size } of engine.projectFiles(pid)) {
+      if (sentFiles.has(name)) continue;
+      const there = remoteFiles.has(name);
+      const seen = remoteFiles.get(name);
+      if (there && (seen == null || !size || seen === size)) continue;
+      if (there && (st.resent || {})[name] === seen) { resent[name] = seen; continue; }
+      if (!(await engine.files.has(name))) continue;
+      const bytes = await engine.files.read(name);
+      if (!isWhole(name, bytes) || (there && bytes.length === seen)) continue;
+      await transport.put(`${base}/archivos/${name}`, bytes);
+      sentFiles.add(name);
+      if (there) resent[name] = seen;
+      result.files++;
+    }
+    st.resent = resent;
+  };
+
   /** Envía lo cambiado aquí desde el último envío. */
   const send = async () => {
     const out = await engine.syncCollect(pid, st.published || '');
     if (!out.count) return out;
     for (const name of out.files) {
-      if (remoteFiles.has(name) || !(await engine.files.has(name))) continue;
+      if (remoteFiles.has(name) || sentFiles.has(name) || !(await engine.files.has(name))) continue;
       await transport.put(`${base}/archivos/${name}`, await engine.files.read(name));
-      remoteFiles.add(name);
+      sentFiles.add(name);
       result.files++;
     }
     // Un envío completo lleva en su nombre a qué destino es: quien ya tuviera de otro sitio un
@@ -128,21 +154,21 @@ export async function syncProject(engine, transport, target, pid) {
     // A un destino nuevo (o vaciado) se le envía todo después de recibir lo que tenga: así lo que
     // se envía ya va junto con lo de los demás. Si aquí no había nada de este proyecto, no hay
     // nada que enviar: lo acaba de dar el propio destino.
-    const had = (await engine.syncCollect(pid, '')).count;
-    const localBefore = engine.localMark();
+    const had = await engine.syncCollect(pid, '');
     await receive();
-    if (had) st.published = (await send()).mark;
-    else st.published = engine.localMark() === localBefore ? engine.mark() : '';
+    if (had.count) st.published = (await send()).mark;
+    else st.published = engine.localMark() === had.local ? engine.mark() : '';
   } else {
     // 2. Enviar (antes de recibir: así no se reenvía lo que se va a recibir ahora).
     const out = await send();
-    const localBefore = engine.localMark();
-    // 3. Recibir. Lo recibido no hace falta reenviarlo a este mismo destino (si aquí no se ha
-    //    tocado nada mientras tanto): se da por enviado.
+    // 3. Recibir. Lo recibido no hace falta reenviarlo a este mismo destino: se da por enviado, si
+    //    aquí no se ha tocado nada desde que se reunió lo que se ha enviado. Lo escrito mientras se
+    //    enviaba no iba en el paquete: entonces solo cuenta como enviado lo que sí iba.
     await receive();
-    st.published = engine.localMark() === localBefore ? engine.mark() : out.mark || st.published;
+    st.published = engine.localMark() === out.local ? engine.mark() : out.mark;
   }
   st.origin = origin;
+  await repair();
 
   // 4. Resumen para quien vea el proyecto desde otro dispositivo.
   const info = engine.projectInfo(pid);

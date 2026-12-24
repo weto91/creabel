@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Saving…',
   'save.error': 'Save failed',
   'save.errorToast': 'The latest changes could not be saved.',
+  'save.closeWarning': 'The latest changes could not be saved. If you close now, they will be lost.',
+  'save.closeAnyway': 'Close anyway',
 
   // ----- Navigation -----
   'nav.main': 'Main navigation',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'this version of the app cannot connect to other computers.',
   'sync.error.hub': 'the shared folder could not be opened ({message}). Is the port in use?',
   'sync.error.other': 'error: {message}',
+  'sync.error.oldPeer': 'the other computer has not proved it is the paired one. Update Creabel on both devices; if they are already up to date, pair them again.',
   'sync.conflictRevision': 'Conflicting version',
   'sync.conflictNote': 'Conflicting text: {name}',
   'sync.conflictTag': 'conflict',
@@ -1971,6 +1974,7 @@ export default {
   'backup.neverAuto': 'No automatic backup has been made yet.',
   'backup.autoError': 'The automatic backup failed ({date}): {error}',
   'backup.autoFailed': 'The automatic backup could not be made: {error}',
+  'backup.autoMissing': 'The automatic backup of “{name}” was saved, but these files could not be read and are not in it: {list}',
   'backup.perProject': 'Last automatic backup of each project',
   'backup.err.notFound': 'The folder does not exist or is not connected.',
   'backup.err.denied': 'There is no permission to write there.',
@@ -2073,7 +2077,7 @@ export default {
   'sync.changed': 'This has been changed from another device.',
   'sync.update': 'Update',
   'sync.conflictCopy': 'This scene was being written on another device at the same time. What you wrote here has been saved as a separate revision; compare them from “Revisions”.',
-  'sync.conflictKept': 'This text was also changed from another device. The one you had in front of you has been kept.',
+  'sync.conflictKept': 'This text was also changed from another device. The one you had in front of you has been kept. The other one is in Notes, tagged “conflict”.',
   'revisions.conflictName': 'Copy from this device ({date})',
   'revisions.notice': 'You are changing “{name}” (last modified: {date}).',
   'revisions.noticeFinished': 'You are changing “{name}”, in a finished scene.',

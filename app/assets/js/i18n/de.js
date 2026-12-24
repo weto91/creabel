@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Wird gespeichert …',
   'save.error': 'Fehler beim Speichern',
   'save.errorToast': 'Die letzten Änderungen konnten nicht gespeichert werden.',
+  'save.closeWarning': 'Die letzten Änderungen konnten nicht gespeichert werden. Wenn du jetzt schließt, gehen sie verloren.',
+  'save.closeAnyway': 'Trotzdem schließen',
 
   // ----- Navigation -----
   'nav.main': 'Hauptnavigation',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'Diese Version der App kann sich nicht mit anderen Geräten verbinden.',
   'sync.error.hub': 'Der freigegebene Ordner konnte nicht geöffnet werden ({message}). Ist der Port belegt?',
   'sync.error.other': 'Fehler: {message}',
+  'sync.error.oldPeer': 'der andere Computer hat nicht nachgewiesen, dass er der gekoppelte ist. Aktualisiere Creabel auf beiden Geräten; sind sie schon aktuell, kopple sie neu.',
   'sync.conflictRevision': 'Konfliktfassung',
   'sync.conflictNote': 'Text im Konflikt: {name}',
   'sync.conflictTag': 'Konflikt',
@@ -1971,6 +1974,7 @@ export default {
   'backup.neverAuto': 'Es wurde noch keine automatische Sicherung erstellt.',
   'backup.autoError': 'Die automatische Sicherung ist fehlgeschlagen ({date}): {error}',
   'backup.autoFailed': 'Die automatische Sicherung konnte nicht erstellt werden: {error}',
+  'backup.autoMissing': 'Die automatische Sicherung von „{name}“ wurde gespeichert, aber diese Dateien konnten nicht gelesen werden und fehlen darin: {list}',
   'backup.perProject': 'Letzte automatische Sicherung jedes Projekts',
   'backup.err.notFound': 'Der Ordner existiert nicht oder ist nicht verbunden.',
   'backup.err.denied': 'Keine Berechtigung, dort zu schreiben.',
@@ -2073,7 +2077,7 @@ export default {
   'sync.changed': 'Das wurde auf einem anderen Gerät geändert.',
   'sync.update': 'Aktualisieren',
   'sync.conflictCopy': 'An dieser Szene wurde gleichzeitig auf einem anderen Gerät geschrieben. Was du hier geschrieben hast, wurde als eigene Fassung gespeichert; vergleiche sie unter „Fassungen“.',
-  'sync.conflictKept': 'Dieser Text wurde auch auf einem anderen Gerät geändert. Behalten wurde der, den du vor dir hattest.',
+  'sync.conflictKept': 'Dieser Text wurde auch auf einem anderen Gerät geändert. Behalten wurde der, den du vor dir hattest. Der andere liegt unter „Notizen“ mit dem Schlagwort „Konflikt“.',
   'revisions.conflictName': 'Kopie dieses Geräts ({date})',
   'revisions.notice': 'Du änderst „{name}“ (letzte Änderung: {date}).',
   'revisions.noticeFinished': 'Du änderst „{name}“, eine Fassung einer fertigen Szene.',

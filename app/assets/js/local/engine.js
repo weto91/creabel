@@ -6,15 +6,19 @@
 // Para poder sincronizar entre dispositivos, cada dato lleva la marca de tiempo de su último
 // cambio (un reloj híbrido: hora + contador + dispositivo, que se puede comparar como texto):
 //  - en cada fila, una marca por campo (_v.name, _v.position…) y una por cada clave de `data`
-//    (_v.data.role…). Al juntar dos copias gana, campo a campo, el cambio más reciente;
+//    (_v.data.role…). Al juntar dos copias gana, campo a campo, el cambio más reciente. Las claves
+//    con partes (las secciones de un personaje, los nodos de un mapa…) llevan además una marca por
+//    trozo (_v.sub) y se juntan trozo a trozo: ver tree.js;
 //  - el texto (body) lleva además de qué versión partía (_bm.from): si dos dispositivos
 //    escribieron sobre la misma versión sin verse, no se elige uno y se tira el otro: se queda
 //    el más reciente y el otro se guarda como revisión (o nota) «en conflicto»;
-//  - lo borrado definitivamente deja una lápida (tombs) para que no reaparezca;
+//  - lo borrado definitivamente deja una lápida (tombs) para que no reaparezca. La lápida dice de
+//    qué paso por la papelera es (trash): si en otro dispositivo se restauró después, no vale;
 //  - _lr es la hora local del último cambio de la fila (propio o recibido): lo que se envía a
 //    cada destino de sincronización es lo cambiado desde el último envío.
 import { md5 } from '../md5.js';
 import { t as translate } from '../i18n.js';
+import { sameTree, applyTree, stampKey, mergeKey } from './tree.js';
 
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 export const newId = (n = 16) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => ALPHABET[b % 36]).join('');
@@ -91,13 +95,24 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     byId[tbl].delete(id);
     dirty.set(keyOf(tbl, id), { tbl, id, row: null });
   }
-  function bury(tbl, id, pid) {
-    const tomb = { id: keyOf(tbl, id), tbl, rid: id, project_id: pid, t: tick(), _lr: '' };
+  /**
+   * Deja la lápida de una fila. `trash` es la marca de papelera que tenía: un dispositivo que la
+   * haya restaurado después tiene una más reciente, y entonces la conserva (ver `survives`).
+   * `owner`: la ficha con la que se ha borrado (una imagen se va con la suya, sin marca propia).
+   */
+  function bury(tbl, id, pid, { trash = '', owner = null } = {}) {
+    const tomb = { id: keyOf(tbl, id), tbl, rid: id, project_id: pid, t: tick(), trash, ...(owner ? { owner } : {}), _lr: '' };
     tomb._lr = tomb.t;
     tombIds.set(tomb.id, tomb);
     db.tombs.push(tomb);
     dirty.set(keyOf('tomb', tomb.id), { tbl: 'tomb', id: tomb.id, pid, row: tomb });
     return tomb;
+  }
+  function unbury(key) {
+    const at = db.tombs.findIndex((x) => x.id === key);
+    if (at >= 0) db.tombs.splice(at, 1);
+    tombIds.delete(key);
+    dirty.set(keyOf('tomb', key), { tbl: 'tomb', id: key, row: null });
   }
 
   /**
@@ -132,10 +147,14 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     row._c = row._c || t;
     row._lr = t;
   }
-  function stampData(row, keys, t) {
+  /** Marca las claves de `data` que cambian al pasar de los datos de la fila a `after`. */
+  function stampData(row, after, t) {
+    const before = row.data || {};
     row._v = row._v || {};
     row._v.data = row._v.data || {};
-    for (const k of keys) row._v.data[k] = t;
+    for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) stampKey(row, k, before[k], after[k], t);
+    }
   }
   function stampBody(row, t) {
     const cur = row._bm || null;
@@ -180,8 +199,11 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
   }
   function mergedData(current, body) {
     if ('data' in body) return body.data || {};
-    if (!body.data_patch && !body.data_remove) return null;
+    if (!body.data_patch && !body.data_remove && !body.data_deep) return null;
     const data = { ...(current || {}), ...(body.data_patch || {}) };
+    // De estas claves solo han cambiado unos trozos: se ponen sobre lo que hay ahora, que puede
+    // traer otros cambiados desde otro dispositivo.
+    for (const [key, diff] of Object.entries(body.data_deep || {})) data[key] = applyTree(data[key], diff);
     for (const key of body.data_remove || []) delete data[key];
     return data;
   }
@@ -198,15 +220,16 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     for (const id of ids) {
       const e = byId.entity.get(id);
       if (!e) continue;
-      for (const img of db.images.filter((i) => i.entity_id === id)) purgeImage(img);
+      const trash = (e._v || {}).trash || '';
+      for (const img of db.images.filter((i) => i.entity_id === id)) purgeImage(img, { trash, owner: id });
       drop('entity', id);
-      bury('entity', id, e.project_id);
+      bury('entity', id, e.project_id, { trash });
     }
   }
   const orphanFiles = new Set();
-  function purgeImage(img) {
+  function purgeImage(img, by = { trash: (img._v || {}).trash || '' }) {
     drop('image', img.id);
-    bury('image', img.id, img.project_id);
+    bury('image', img.id, img.project_id, by);
     if (img.filename) orphanFiles.add(img.filename);
   }
   function purgeProject(pid, withTomb = true) {
@@ -218,8 +241,9 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       dirty.set(keyOf('tomb', tomb.id), { tbl: 'tomb', id: tomb.id, row: null });
     }
     db.tombs = db.tombs.filter((x) => !(x.project_id === pid && x.tbl !== 'project'));
+    const p = byId.project.get(pid);
     drop('project', pid);
-    if (withTomb) bury('project', pid, pid);
+    if (withTomb) bury('project', pid, pid, { trash: (p && p._v && p._v.trash) || '' });
   }
   async function cleanFiles() {
     for (const name of orphanFiles) {
@@ -232,8 +256,75 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
   function purgeExpired() {
     const cutoff = new Date(Date.now() - trashDays() * 86400000).toISOString().slice(0, 19).replace('T', ' ');
     for (const p of db.projects.filter((x) => x.deleted_at && x.deleted_at < cutoff)) purgeProject(p.id);
-    purgeEntities(db.entities.filter((e) => e.deleted_at && e.deleted_at < cutoff).map((e) => e.id));
+    const old = db.entities.filter((e) => e.deleted_at && e.deleted_at < cutoff);
+    purgeEntities(old.map((e) => e.id));
+    for (const pid of new Set(old.map((e) => e.project_id))) rescueOrphans(pid);
     for (const img of db.images.filter((i) => i.deleted_at && i.deleted_at < cutoff)) purgeImage(img);
+  }
+
+  /**
+   * Saca de la papelera un elemento con todo lo que se borró con él. Sus imágenes vuelven a
+   * enviarse a los demás dispositivos: alguno puede haberlas borrado ya con su papelera.
+   */
+  function restoreTree(rootId, t, seq) {
+    const ids = [];
+    for (const e of db.entities) {
+      if (e.id !== rootId && e.trash_root !== rootId) continue;
+      if (!e.deleted_at) continue;
+      Object.assign(e, { deleted_at: null, trash_root: null, seq });
+      e._v.trash = t;
+      e._lr = t;
+      touch('entity', e);
+      ids.push(e.id);
+    }
+    const back = new Set(ids);
+    for (const img of db.images) if (back.has(img.entity_id)) { img._lr = t; touch('image', img); }
+    return ids;
+  }
+
+  /**
+   * Nada que no esté en la papelera puede colgar de algo que sí está, o que ya no existe: no se
+   * vería en ningún sitio. Pasa cuando un dispositivo borra un capítulo mientras en otro se le
+   * añade una escena. El capítulo vuelve (con lo suyo); si ya se había borrado del todo, se pone
+   * uno en su lugar. `all`: también lo que cuelga de algo que no se sabe dónde está.
+   */
+  function rescueOrphans(pid, all = false) {
+    let rescued = 0;
+    for (const e of db.entities.filter((x) => x.project_id === pid && x.parent_id && !x.deleted_at)) {
+      for (let child = e, hops = 0; child && child.parent_id && hops < 50; hops++) {
+        let parent = byId.entity.get(child.parent_id);
+        if (parent && parent.deleted_at) {
+          const root = byId.entity.get(parent.trash_root) || parent;
+          const t = tick();
+          localMark = t; // es un cambio de aquí: hay que contárselo a los demás
+          const seq = nextSeq(pid);
+          rescued += restoreTree(root.id, t, seq).length;
+          if (parent.deleted_at) rescued += restoreTree(parent.id, t, seq).length;
+        } else if (!parent && child.type === 'scene' && (all || tombIds.has(keyOf('entity', child.parent_id)))) {
+          parent = standInChapter(pid, child.parent_id);
+          rescued++;
+        }
+        child = parent;
+      }
+    }
+    return rescued;
+  }
+  /** Un capítulo vacío con el identificador de otro que ya no está. */
+  function standInChapter(pid, id) {
+    if (tombIds.has(keyOf('entity', id))) unbury(keyOf('entity', id));
+    const last = db.entities.filter((e) => e.project_id === pid && e.type === 'chapter' && !e.parent_id && !e.deleted_at)
+      .reduce((n, e) => Math.max(n, (e.position || 0) + 1), 0);
+    const t = tick();
+    localMark = t;
+    const row = {
+      id, project_id: pid, type: 'chapter', parent_id: null, position: last, name: '', status: 0, data: {}, body: '', words: 0, chars: 0,
+      created_at: now(), updated_at: now(), deleted_at: null, trash_root: null,
+      // Solo lleva marca de no estar en la papelera: si el capítulo de verdad aparece, sus datos valen más.
+      _v: { trash: t, data: {} }, _c: t, _lr: t,
+    };
+    add('entity', row);
+    row.seq = row.body_seq = nextSeq(pid);
+    return row;
   }
 
   // ---------- Salidas ----------
@@ -245,8 +336,14 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
   const outEntity = (e) => ({ ...strip(e.type === 'revision' ? { ...e, body: '' } : e), seq: e.seq || 0, body_seq: e.body_seq || 0, ...(e.deleted_at ? { deleted: true } : {}) });
   const outImage = (i) => ({ ...strip(i), url: i.filename ? adapter.files.url(i.filename) : i.url || '', seq: i.seq || 0, ...(i.deleted_at ? { deleted: true } : {}) });
   const outProject = (p) => ({ ...strip(p), seq: p.seq || 0, meta_seq: p.meta_seq || 0 });
+  /** La dirección de la portada de un proyecto ('' si no tiene, o está en la papelera). */
+  const coverUrl = (p) => {
+    const img = p.data && p.data.cover ? byId.image.get(p.data.cover) : null;
+    return img && !img.deleted_at ? outImage(img).url : '';
+  };
   const withTotals = (p) => ({
     ...outProject(p),
+    cover_url: coverUrl(p),
     words: db.entities.filter((e) => e.project_id === p.id && e.type === 'scene' && !e.deleted_at).reduce((s, e) => s + (e.words || 0), 0),
     chapters: db.entities.filter((e) => e.project_id === p.id && e.type === 'chapter' && !e.deleted_at).length,
   });
@@ -298,8 +395,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       for (const k of ['name', 'author', 'language']) if (k in body && body[k] !== p[k]) { p[k] = body[k]; p._v[k] = t; }
       const data = mergedData(p.data, body);
       if (data) {
-        const keys = new Set([...Object.keys(p.data || {}), ...Object.keys(data)]);
-        stampData(p, [...keys].filter((k) => JSON.stringify((p.data || {})[k]) !== JSON.stringify(data[k])), t);
+        stampData(p, data, t);
         p.data = data;
       }
       p._lr = t;
@@ -365,6 +461,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     if (is('POST', `projects/${ID}/trash/empty`)) {
       project(m[1]);
       purgeEntities(db.entities.filter((e) => e.project_id === m[1] && e.deleted_at).map((e) => e.id));
+      rescueOrphans(m[1]);
       for (const img of db.images.filter((i) => i.project_id === m[1] && i.deleted_at)) purgeImage(img);
       return { emptied: true };
     }
@@ -429,16 +526,17 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       if (bodyChanged) { e.body = body.body; stampBody(e, t); }
       const data = mergedData(e.data, body);
       if (data) {
-        const keys = new Set([...Object.keys(e.data || {}), ...Object.keys(data)]);
-        stampData(e, [...keys].filter((k) => JSON.stringify((e.data || {})[k]) !== JSON.stringify(data[k])), t);
+        stampData(e, data, t);
         e.data = data;
       }
       e.updated_at = now();
       e._lr = t;
+      const prevSeq = e.seq || 0;
       e.seq = nextSeq(e.project_id);
       if (bodyChanged) e.body_seq = e.seq;
       touch('entity', e);
-      return { id: e.id, updated: true, seq: e.seq, body_seq: e.body_seq || 0 };
+      // `prev_seq`: el número que tenía; si no es el que conoce quien guarda, hay cambios que no ha visto.
+      return { id: e.id, updated: true, seq: e.seq, prev_seq: prevSeq, body_seq: e.body_seq || 0 };
     }
     if (is('POST', `entities/${ID}/delete`)) {
       const root = entity(m[1]);
@@ -463,21 +561,13 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
         if (!parent) { root.parent_id = null; root._v.parent_id = t; }
       }
       const seq = nextSeq(root.project_id);
-      const ids = [];
-      for (const e of db.entities) {
-        if (e.project_id === root.project_id && e.trash_root === root.id) {
-          Object.assign(e, { deleted_at: null, trash_root: null, seq });
-          e._v.trash = t;
-          e._lr = t;
-          touch('entity', e);
-          ids.push(e.id);
-        }
-      }
-      return { restored: ids, seq };
+      return { restored: restoreTree(root.id, t, seq), seq };
     }
     if (is('POST', `entities/${ID}/purge`)) {
-      if (!entity(m[1], true).deleted_at) fail(409, 'not_in_trash', 'El elemento no está en la papelera');
-      purgeEntities(treeIds(m[1], false));
+      const root = entity(m[1], true);
+      if (!root.deleted_at) fail(409, 'not_in_trash', 'El elemento no está en la papelera');
+      purgeEntities(treeIds(m[1], false).filter((id) => byId.entity.get(id).deleted_at));
+      rescueOrphans(root.project_id);
       return { purged: true };
     }
 
@@ -583,7 +673,9 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     const mark = clock + '-' + device;
     const files = [...new Set(pack.images.map((i) => i.filename).filter(Boolean))];
     const count = (pack.project ? 1 : 0) + pack.entities.length + pack.images.length + pack.wordlog.length + pack.tombs.length;
-    return { pack, files, count, mark };
+    // `local`: la marca del último cambio hecho aquí que va en el paquete. Se da con él porque
+    // mientras se envía se puede seguir escribiendo.
+    return { pack, files, count, mark, local: localMark };
   }
 
   /** Une lo recibido de otro dispositivo. Devuelve { changed, files: [archivos que faltan] }. */
@@ -593,23 +685,30 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     const touched = new Set();
     const seqFor = () => (byId.project.has(pid) ? nextSeq(pid) : 0);
     const note = (tbl, row) => { row._lr = tick(); touch(tbl, row); touched.add(row); changed++; };
-    for (const tomb of pack.tombs || []) {
+    const buried = pack.tombs || [];
+    const kept = survivors(buried);
+    for (const tomb of buried) {
       observe(tomb.t);
       if (tombIds.has(tomb.id)) continue;
-      const kept = { ...tomb, _lr: tick() };
-      tombIds.set(kept.id, kept);
-      db.tombs.push(kept);
+      if (kept.has(tomb.id)) { keepAlive(tomb); changed++; continue; }
+      const stone = { ...tomb, _lr: tick() };
+      tombIds.set(stone.id, stone);
+      db.tombs.push(stone);
       if (tomb.tbl === 'project') { purgeProject(tomb.rid, false); }
       else if (byId[tomb.tbl] && byId[tomb.tbl].has(tomb.rid)) {
         const row = byId[tomb.tbl].get(tomb.rid);
         drop(tomb.tbl, tomb.rid);
         if (tomb.tbl === 'image' && row.filename) orphanFiles.add(row.filename);
       }
-      kept.seq = seqFor();
-      dirty.set(keyOf('tomb', kept.id), { tbl: 'tomb', id: kept.id, pid: kept.project_id, row: kept });
+      stone.seq = seqFor();
+      dirty.set(keyOf('tomb', stone.id), { tbl: 'tomb', id: stone.id, pid: stone.project_id, row: stone });
       changed++;
     }
-    if (tombIds.has(keyOf('project', pid))) return { changed, files: [] };
+    if (tombIds.has(keyOf('project', pid))) {
+      // Borrado aquí del todo, pero restaurado después en otro dispositivo: vuelve.
+      if (!pack.project || !outlives(pack.project, tombIds.get(keyOf('project', pid)))) return { changed, files: [] };
+      unbury(keyOf('project', pid));
+    }
     if (pack.project) {
       const R = pack.project;
       let L = byId.project.get(pid);
@@ -629,7 +728,11 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     for (const tbl of ['entity', 'image', 'wordlog']) {
       const list = pack[tbl === 'entity' ? 'entities' : tbl === 'image' ? 'images' : 'wordlog'] || [];
       for (const R of list) {
-        if (tombIds.has(keyOf(tbl, R.id))) continue;
+        const stone = tombIds.get(keyOf(tbl, R.id));
+        if (stone) {
+          if (!outlives(R, stone)) continue;
+          unbury(stone.id);
+        }
         let L = byId[tbl].get(R.id);
         if (!L) {
           L = { ...clone(R), project_id: pid };
@@ -649,9 +752,71 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
         }
       }
     }
+    changed += rescueOrphans(pid);
     const files = [...new Set(db.images.filter((i) => i.project_id === pid && touched.has(i) && i.filename).map((i) => i.filename))];
     // Una copia «en conflicto» también es un cambio, aunque gane el texto de aquí.
     return { changed: changed + copies, files };
+  }
+
+  /**
+   * ¿Es esta fila posterior al borrado definitivo que cuenta la lápida? Lo es si pasó por la
+   * papelera (para salir de ella) después de cuando se borró. Las lápidas de versiones anteriores
+   * no llevan la marca: valen siempre.
+   */
+  function outlives(row, tomb) {
+    if (!tomb.trash) return false;
+    if (tomb.owner) {
+      const owner = byId.entity.get(tomb.owner);
+      return !!owner && ((owner._v || {}).trash || '') > tomb.trash;
+    }
+    return ((row._v || {}).trash || '') > tomb.trash;
+  }
+
+  /**
+   * De las lápidas recibidas, las que aquí no valen: las de algo restaurado después y las de lo que
+   * tiene dentro algo que quien lo borró no conocía (una escena nueva en un capítulo borrado).
+   */
+  function survivors(tombs) {
+    const out = new Set();
+    const doomed = new Map(); // id del elemento -> su lápida
+    for (const tomb of tombs) {
+      const row = byId[tomb.tbl] && byId[tomb.tbl].get(tomb.rid);
+      if (!row) continue;
+      if (outlives(row, tomb)) out.add(tomb.id);
+      else if (tomb.tbl === 'entity' && tomb.trash) doomed.set(row.id, tomb);
+    }
+    if (doomed.size) {
+      for (const e of db.entities) {
+        if (e.deleted_at || doomed.has(e.id)) continue;
+        for (let id = e.parent_id, hops = 0; id && hops < 50; hops++) {
+          const tomb = doomed.get(id);
+          if (tomb) { out.add(tomb.id); doomed.delete(id); }
+          id = (byId.entity.get(id) || {}).parent_id;
+        }
+      }
+    }
+    for (const tomb of tombs) {
+      if (tomb.owner && !out.has(tomb.id) && out.has(keyOf('entity', tomb.owner))) out.add(tomb.id);
+    }
+    return out;
+  }
+
+  /** Conserva lo que otro dispositivo ha borrado del todo, y se lo vuelve a enviar a todos. */
+  function keepAlive(tomb) {
+    const row = byId[tomb.tbl].get(tomb.rid);
+    const t = tick();
+    localMark = t;
+    const again = (tbl, r) => { r._lr = t; touch(tbl, r); };
+    if (tomb.tbl === 'project') {
+      again('project', row);
+      for (const [tbl, list] of [['entity', db.entities], ['image', db.images], ['wordlog', db.wordlog]]) {
+        for (const r of list) if (r.project_id === row.id) again(tbl, r);
+      }
+      return;
+    }
+    // Con una marca posterior a la de la lápida, para que donde se borró lo vuelvan a aceptar.
+    if (!tomb.owner && !outlives(row, tomb)) row._v.trash = t;
+    again(tomb.tbl, row);
   }
 
   /** Junta campo a campo una fila recibida (R) con la propia (L). Devuelve si cambió algo. */
@@ -673,10 +838,14 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       L._v.data = L._v.data || {};
       L.data = L.data || {};
       for (const [k, t] of Object.entries(rv.data)) {
-        if ((t || '') > (L._v.data[k] || '')) {
+        if (R.data && L._v.data[k] && sameTree(L.data[k], R.data[k])) {
+          if (mergeKey(L, R, k)) { observe(L._v.data[k]); changed = true; }
+        } else if ((t || '') > (L._v.data[k] || '')) {
           if (R.data && k in R.data) L.data[k] = clone(R.data[k]);
           else delete L.data[k];
           L._v.data[k] = t;
+          if (rv.sub && rv.sub[k]) L._v.sub = { ...(L._v.sub || {}), [k]: clone(rv.sub[k]) };
+          else if (L._v.sub) delete L._v.sub[k];
           observe(t);
           changed = true;
         }
@@ -732,9 +901,11 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       name: isRevision ? `${translate('sync.conflictRevision')}${when ? ' · ' + when : ''}` : `${translate('sync.conflictNote', { name: L.name || '' })}${when ? ' (' + when + ')' : ''}`,
       status: 0, data: isRevision ? { conflictOf: L.id } : { links: [L.id], tags: [translate('sync.conflictTag')] }, body: text,
       words: isRevision ? L.words || 0 : 0, chars: isRevision ? L.chars || 0 : 0,
-      created_at: now(), updated_at: now(), deleted_at: null, trash_root: null,
+      // La copia de una escena que está en la papelera va con ella.
+      created_at: now(), updated_at: now(), deleted_at: (isRevision && L.deleted_at) || null, trash_root: (isRevision && L.trash_root) || null,
     };
     stampAll(row, 'entity', t);
+    if (row.deleted_at) row._v.trash = (L._v && L._v.trash) || t;
     row._bm = { t, dev: version.dev || '', from: null };
     row._lr = tick();
     add('entity', row);
@@ -795,6 +966,7 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
       if (old && Array.isArray(old.projects)) { await importLegacy(old); imported = true; }
     }
     renameResources();
+    for (const p of [...db.projects]) if (!p.deleted_at) rescueOrphans(p.id, true);
     await commit();
     if (imported && adapter.legacyDone) adapter.legacyDone();
   })();
@@ -871,6 +1043,12 @@ export function createEngine({ adapter, device: fixedDevice = '' }) {
     kvGet: (k) => clone(db.kv[k]),
     kvSet: async (k, v) => serial(async () => { kvSet(k, v); await commit(); }),
     files: adapter.files,
+    /** Archivos que usa un proyecto: [{ name, size }] (el tamaño, si se conoce). */
+    projectFiles: (pid) => {
+      const out = new Map();
+      for (const i of db.images) if (i.project_id === pid && !i.deleted_at && i.filename) out.set(i.filename, i.size || 0);
+      return [...out].map(([name, size]) => ({ name, size }));
+    },
     imageBlob: async (img) => {
       const row = byId.image.get(img.id);
       if (!row || !row.filename) throw new Error('missing');

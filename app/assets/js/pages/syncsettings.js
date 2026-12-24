@@ -26,10 +26,13 @@ import {
 
 /** Texto de un error de sincronización. */
 export function syncErrorText(err) {
+  // Si el fallo es de algunos proyectos (los demás se han sincronizado), se dice de cuáles.
+  if (err && err.projects && err.projects.length) return `${err.projects.join(', ')}: ${syncErrorText({ ...err, message: err.message, projects: [] })}`;
   const code = err && err.code;
   if (code === 'sync_auth') return t('sync.error.auth');
   if (code === 'sync_local_network') return t('sync.error.localNetwork');
   if (code === 'sync_network') return t('sync.error.network') + (err.detail ? ' ' + t('sync.error.detail', { detail: err.detail }) : '');
+  if (code === 'sync_old_peer') return t('sync.error.oldPeer');
   if (code === 'sync_unavailable') return t('sync.error.unavailable');
   if (code === 'hub') return t('sync.error.hub', { message: err.message || '' });
   return t('sync.error.other', { message: (err && err.message) || errorText(err) });
@@ -58,6 +61,7 @@ export async function needLocalNetwork() {
 function probeText(r) {
   if (r.reason === 'permission') return t('sync.error.localNetwork');
   const found = r.found ? t('sync.probeFound') + ' · ' : '';
+  if (r.reason === 'old') return found + t('sync.error.oldPeer');
   if (r.ok) return found + (r.projects && r.projects.length ? t('sync.probeShares', { list: r.projects.join(', ') }) : t('sync.probeSharesNone'));
   if (r.reason === 'refused' || r.reason === 'timeout' || r.reason === 'unreachable' || r.reason === 'auth') return found + t('sync.probe.' + r.reason);
   return found + r.detail;

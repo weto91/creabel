@@ -236,7 +236,7 @@ export function buildElementsFile(format, type, list, ct) {
     return tableBlob(format, title, cols.map((c) => c.label), list.map((e) => { const data = elementData(e); return cols.map((c) => valueOf(e, c.key, data)); }), widths);
   }
   if (format === 'json') {
-    const data = { creabel: 'elementos', version: 2, type, custom_type: ct ? ct.name : undefined, project: store.project.name, exported_at: new Date().toISOString(), items: list.map((e) => elementData(e)) };
+    const data = { creabel: 'elementos', version: 2, type, custom_type: ct ? ct.name : undefined, project: store.project.name, project_id: store.project.id, exported_at: new Date().toISOString(), items: list.map((e) => elementData(e)) };
     return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   }
   if (format === 'txt') {

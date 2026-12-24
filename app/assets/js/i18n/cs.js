@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Ukládání…',
   'save.error': 'Chyba při ukládání',
   'save.errorToast': 'Poslední změny se nepodařilo uložit.',
+  'save.closeWarning': 'Poslední změny se nepodařilo uložit. Pokud teď aplikaci zavřete, přijdete o ně.',
+  'save.closeAnyway': 'Přesto zavřít',
 
   // ----- Navigace -----
   'nav.main': 'Hlavní navigace',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'tato verze aplikace se nemůže připojovat k jiným počítačům.',
   'sync.error.hub': 'sdílenou složku se nepodařilo otevřít ({message}). Není port obsazený?',
   'sync.error.other': 'chyba: {message}',
+  'sync.error.oldPeer': 'druhý počítač neprokázal, že je ten spárovaný. Aktualizujte Creabel na obou zařízeních; pokud už aktuální jsou, spárujte je znovu.',
   'sync.conflictRevision': 'Verze v konfliktu',
   'sync.conflictNote': 'Text v konfliktu: {name}',
   'sync.conflictTag': 'konflikt',
@@ -2191,6 +2194,7 @@ export default {
   'backup.neverAuto': 'Zatím nebyla udělána žádná automatická záloha.',
   'backup.autoError': 'Automatická záloha se nezdařila ({date}): {error}',
   'backup.autoFailed': 'Automatickou zálohu se nepodařilo udělat: {error}',
+  'backup.autoMissing': 'Automatická záloha „{name}“ byla uložena, ale tyto soubory se nepodařilo načíst a nejsou v ní: {list}',
   'backup.perProject': 'Poslední automatická záloha každého projektu',
   'backup.err.notFound': 'Složka neexistuje nebo není připojená.',
   'backup.err.denied': 'Není oprávnění tam zapisovat.',
@@ -2303,7 +2307,7 @@ export default {
   'sync.changed': 'Toto bylo změněno z jiného zařízení.',
   'sync.update': 'Aktualizovat',
   'sync.conflictCopy': 'Tato scéna se současně psala na jiném zařízení. Co jste napsali tady, se uložilo jako samostatná verze; porovnejte je v části „Verze“.',
-  'sync.conflictKept': 'Tento text byl změněn i z jiného zařízení. Zachoval se ten, který jste měli před sebou.',
+  'sync.conflictKept': 'Tento text byl změněn i z jiného zařízení. Zachoval se ten, který jste měli před sebou. Druhý najdete v části „Poznámky“ se štítkem „konflikt“.',
   'revisions.conflictName': 'Kopie z tohoto zařízení ({date})',
   'revisions.notice': 'Upravujete „{name}“ (poslední změna: {date}).',
   'revisions.noticeFinished': 'Upravujete „{name}“ v hotové scéně.',

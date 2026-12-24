@@ -47,9 +47,13 @@ export async function mapPage({ el, pid, params }) {
   const map = store.get(params.id);
   if (!map || map.type !== 'mindmap') return notFound(el, pid);
 
-  // Se descartan los nodos cuyo elemento ya no existe y las flechas que quedan sueltas.
-  let nodes = JSON.parse(JSON.stringify(map.data.nodes || [])).filter((n) => !n.ref || store.get(n.ref));
-  let edges = JSON.parse(JSON.stringify(map.data.edges || [])).filter((e) => nodes.some((n) => n.id === e.from) && nodes.some((n) => n.id === e.to));
+  // Los nodos cuyo elemento no está (en la papelera, quizá) y sus flechas no se dibujan, pero se
+  // conservan aparte y se guardan con los demás: si el elemento se restaura, vuelven al mapa.
+  const all = JSON.parse(JSON.stringify({ nodes: map.data.nodes || [], edges: map.data.edges || [] }));
+  let nodes = all.nodes.filter((n) => !n.ref || store.get(n.ref));
+  let edges = all.edges.filter((e) => nodes.some((n) => n.id === e.from) && nodes.some((n) => n.id === e.to));
+  const hiddenNodes = all.nodes.filter((n) => !nodes.includes(n));
+  const hiddenEdges = all.edges.filter((e) => !edges.includes(e));
   let layout = map.data.layout === 'auto' ? 'auto' : 'free';
   let selected = null; // { kind: 'node' | 'edge', id }
   let connecting = false;
@@ -62,7 +66,13 @@ export async function mapPage({ el, pid, params }) {
   let zoom = readZoom(map.id);
   let full = false; // mapa a pantalla completa, ocultando el resto de la aplicación
 
-  const save = () => store.patchData(map.id, { nodes, edges, layout }, 700);
+  const save = () => {
+    const kept = [...nodes, ...hiddenNodes];
+    const ids = new Set(kept.map((n) => n.id));
+    // De las flechas ocultas se van las que salían de un nodo que se ha quitado del mapa.
+    const arrows = [...edges, ...hiddenEdges.filter((e) => ids.has(e.from) && ids.has(e.to))];
+    return store.patchData(map.id, { nodes: kept, edges: arrows, layout }, 700);
+  };
   // Un elemento del proyecto se dibuja como una ficha: imagen (o icono del tipo), nombre y una
   // línea de detalle. Un texto libre es un recuadro sencillo.
   const cut = (s, max) => (s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s);

@@ -1,7 +1,7 @@
 // Reglas del dominio: estructura de la novela, tipos de elementos y consultas derivadas.
 import { store } from './store.js';
 import { t, tn, tr, getLang } from './i18n.js';
-import { htmlToText, formatNumber } from './text.js';
+import { htmlToText, escapeHtml, formatNumber } from './text.js';
 import { spanBetween } from './timespan.js';
 import { traitKey } from './traits.js';
 
@@ -166,6 +166,16 @@ export function chaptersOrdered() {
   out.push(...normal.filter((c) => !c.parent_id || !store.get(c.parent_id)));
   out.push(...all.filter((c) => chapterKind(c) === 'epilogue'));
   return out;
+}
+
+/**
+ * Saca de una parte sus capítulos (al borrarla): pasan a «sin parte», detrás de los que ya estaban
+ * sueltos. Cada grupo se numera desde cero, así que sin darles una posición nueva se mezclarían.
+ */
+export async function releaseChapters(partId) {
+  const loose = store.list('chapter').filter((c) => chapterKind(c) === 'chapter' && c.parent_id !== partId && (!c.parent_id || !store.get(c.parent_id)));
+  let position = loose.length ? loose[loose.length - 1].position + 1 : 0;
+  for (const c of store.list('chapter', partId)) await store.update(c.id, { parent_id: null, position: position++ });
 }
 
 /** Map idCapítulo -> número (solo capítulos normales). */
@@ -446,6 +456,30 @@ export function characterSegments(c) {
     }
   }
   return out;
+}
+
+/** Texto único con todo lo escrito en las secciones de un personaje (para pasarlo a secundario). */
+export function composeBody(c) {
+  let out = '';
+  for (const s of CHARACTER_SECTIONS) {
+    const sec = (c.data.sections || {})[s.key];
+    if (!sec) continue;
+    let html = sec.free || '';
+    if (s.interview && sec.mode !== 'free') {
+      html = questionsFor(s.key).map((q) => ((sec.answers || {})[q.k] ? `<p><b>${escapeHtml(q.text)}</b></p>${sec.answers[q.k]}` : '')).join('');
+    }
+    if (htmlToText(html)) out += `<p><b>${t('section.' + s.key)}</b></p>${html}`;
+  }
+  return out;
+}
+
+/** Dos textos (HTML) seguidos. Si uno ya está entero dentro del otro, no se repite. */
+export function joinTexts(a, b) {
+  const plain = (html) => htmlToText(html).replace(/\s+/g, ' ').trim();
+  const [x, y] = [plain(a), plain(b)];
+  if (!y || x.includes(y)) return a || '';
+  if (!x || y.includes(x)) return b || '';
+  return a + b;
 }
 
 /** Rasgos visibles de un personaje: los extraídos que no se han descartado más los añadidos a mano. */

@@ -165,12 +165,22 @@ async function discover(peer) {
   }
 }
 
+/** La conexión con un equipo emparejado en una de sus direcciones. */
+const connectTo = (host, peer) => webdavTransport({ url: `http://${host}:${Number(peer.port) || HUB_PORT}`, secret: peer.token, root: '', fetchImpl: httpFetch() });
+
+/** ¿Es el equipo emparejado el que está en esa dirección? (Lo demuestra al saludarle: ver hubauth.js.) */
+async function isPeer(host, peer) {
+  try { await connectTo(host, peer).list(''); return true; } catch (err) { return false; }
+}
+
 /**
  * Si el PC ha cambiado de dirección (el router le ha dado otra), la busca en la red y la guarda.
  * Cambia peer.hosts. Devuelve { found, moved } o null si no lo encuentra.
  */
 async function relocate(peer) {
-  const found = await discover(peer);
+  // A la pregunta puede contestar cualquiera: solo cuentan los que demuestran que tienen el código.
+  const found = [];
+  for (const ip of await discover(peer)) if (await isPeer(ip, peer)) found.push(ip);
   if (!found.length) return null;
   const old = peer.hosts || [];
   const hosts = [...found, ...old.filter((h) => !found.includes(h))].slice(0, 6);
@@ -195,10 +205,18 @@ export async function localIp() {
 function peerTransport(peer) {
   let current = 0;
   let relocated = false;
-  const make = (host) => webdavTransport({ url: `http://${host}:${peer.port || HUB_PORT}`, token: peer.token, root: '', fetchImpl: httpFetch() });
+  // Una conexión por dirección: la primera petición a cada una la abre y las demás la aprovechan.
+  const open = new Map();
+  const make = (host) => {
+    if (!open.has(host)) open.set(host, connectTo(host, peer));
+    return open.get(host);
+  };
+  // En esa dirección no hay nadie, o hay otro equipo: se prueba con la siguiente.
+  const elsewhere = (err) => err.code === 'sync_network' || err.code === 'sync_old_peer';
   const attempt = async (method, args) => {
     const hosts = peer.hosts || [];
     const details = [];
+    let code = 'sync_network';
     for (let n = 0; n < hosts.length; n++) {
       const i = (current + n) % hosts.length;
       try {
@@ -206,17 +224,18 @@ function peerTransport(peer) {
         current = i;
         return out;
       } catch (err) {
-        if (err.code !== 'sync_network') throw err;
+        if (!elsewhere(err)) throw err;
+        if (err.code === 'sync_old_peer') code = err.code;
         details.push(err.detail || err.message);
       }
     }
-    throw Object.assign(new Error('Sin respuesta'), { code: 'sync_network', detail: details.join(' · ') || 'sin direcciones' });
+    throw Object.assign(new Error('Sin respuesta'), { code, detail: details.join(' · ') || 'sin direcciones' });
   };
   const tries = (method) => async (...args) => {
     try {
       return await attempt(method, args);
     } catch (err) {
-      if (err.code !== 'sync_network' || relocated) throw err;
+      if (!elsewhere(err) || relocated) throw err;
       relocated = true;
       if (!(await relocate(peer))) throw err;
       current = 0;
@@ -278,10 +297,10 @@ export async function probePeer(peer) {
     const tcp = await tcpReason(host, port);
     if (tcp) return { host, ok: false, reason: tcp.reason, code: 'sync_network', detail: tcp.message };
     try {
-      const shared = await remoteProjects(webdavTransport({ url: `http://${host}:${port}`, token: peer.token, root: '', fetchImpl: httpFetch() }));
+      const shared = await remoteProjects(connectTo(host, peer));
       return { host, ok: true, projects: shared.filter((p) => !p.deleted).map((p) => p.name || p.id), reason: '', detail: '' };
     } catch (err) {
-      return { host, ok: false, reason: err.code === 'sync_auth' ? 'auth' : 'other', code: err.code || '', detail: String(err.detail || err.message || err) };
+      return { host, ok: false, reason: err.code === 'sync_auth' ? 'auth' : err.code === 'sync_old_peer' ? 'old' : 'other', code: err.code || '', detail: String(err.detail || err.message || err) };
     }
   };
   // Sin el permiso de red local (Android 17), Android no deja ni intentarlo.
@@ -362,7 +381,7 @@ export async function allowInFirewall({ publicToo = false, makePrivate = [] } = 
  */
 export async function probeHub() {
   const cfg = syncConfig();
-  const shared = await remoteProjects(webdavTransport({ url: `http://127.0.0.1:${Number(cfg.hub.port) || HUB_PORT}`, token: cfg.hub.token, root: '', fetchImpl: httpFetch() }));
+  const shared = await remoteProjects(connectTo('127.0.0.1', { port: cfg.hub.port, token: cfg.hub.token }));
   return shared.filter((p) => !p.deleted).map((p) => p.name || p.id);
 }
 
@@ -406,6 +425,7 @@ async function runSync({ target: only = null } = {}) {
   for (const target of targets) {
     try {
       const results = [];
+      const failed = []; // proyectos que no se han podido sincronizar: [{ pid, err }]
       const transport = target.make();
       const remote = await remoteProjectIds(transport);
       const buried = new Set(eng.buriedProjects());
@@ -415,16 +435,31 @@ async function runSync({ target: only = null } = {}) {
         ...[...buried].filter((pid) => remote.includes(pid)),
       ])];
       for (const pid of pids) {
-        const r = await syncProject(eng, transport, target.key, pid);
-        merged += r.merged;
-        results.push(r);
+        try {
+          const r = await syncProject(eng, transport, target.key, pid);
+          merged += r.merged;
+          results.push(r);
+        } catch (err) {
+          // Si lo que falla es el destino no hay nada más que hacer con él; si es este proyecto,
+          // los demás se sincronizan igual y al final se dice cuáles no.
+          if (err && err.code === 'sync_auth') throw err;
+          if (err && err.code !== 'sync_http') await remoteProjectIds(transport);
+          console.warn('Creabel: sincronización del proyecto', pid, err);
+          failed.push({ pid, err });
+        }
       }
       status.results[target.key] = { at: new Date().toISOString(), results };
       delete status.errors[target.key];
+      if (failed.length) {
+        const nameOf = new Map(eng.projects().map((p) => [p.id, p.name]));
+        throw Object.assign(new Error(String(failed[0].err.message || failed[0].err)), {
+          code: failed[0].err.code || '', detail: failed[0].err.detail || '', projects: failed.map((f) => nameOf.get(f.pid) || f.pid),
+        });
+      }
     } catch (err) {
       console.warn('Creabel: sincronización con', target.key, err);
       explainNetwork(err);
-      status.errors[target.key] = { at: new Date().toISOString(), code: err.code || '', message: String(err.message || err), detail: err.detail || '' };
+      status.errors[target.key] = { at: new Date().toISOString(), code: err.code || '', message: String(err.message || err), detail: err.detail || '', projects: err.projects || [] };
     }
   }
   status.running = false;

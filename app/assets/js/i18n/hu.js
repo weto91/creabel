@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Mentés…',
   'save.error': 'Hiba mentés közben',
   'save.errorToast': 'Az utolsó módosításokat nem sikerült menteni.',
+  'save.closeWarning': 'Az utolsó módosításokat nem sikerült menteni. Ha most bezárod, elvesznek.',
+  'save.closeAnyway': 'Bezárás mindenképp',
 
   // ----- Navigáció -----
   'nav.main': 'Fő navigáció',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'az alkalmazás ezen verziója nem tud más gépekhez csatlakozni.',
   'sync.error.hub': 'nem sikerült megnyitni a megosztott mappát ({message}). Lehet, hogy foglalt a port?',
   'sync.error.other': 'hiba: {message}',
+  'sync.error.oldPeer': 'a másik számítógép nem igazolta, hogy ő a párosított. Frissítsd a Creabelt mindkét eszközön; ha már frissek, párosítsd őket újra.',
   'sync.conflictRevision': 'Ütköző változat',
   'sync.conflictNote': 'Ütköző szöveg: {name}',
   'sync.conflictTag': 'ütközés',
@@ -1967,6 +1970,7 @@ export default {
   'backup.neverAuto': 'Még nem készült automatikus mentés.',
   'backup.autoError': 'Az automatikus mentés nem sikerült ({date}): {error}',
   'backup.autoFailed': 'Nem sikerült elkészíteni az automatikus mentést: {error}',
+  'backup.autoMissing': 'A(z) „{name}” automatikus mentése elkészült, de ezeket a fájlokat nem sikerült beolvasni, ezért nincsenek benne: {list}',
   'backup.perProject': 'Az egyes projektek utolsó automatikus mentése',
   'backup.err.notFound': 'A mappa nem létezik, vagy nincs csatlakoztatva.',
   'backup.err.denied': 'Nincs engedély oda írni.',
@@ -2068,7 +2072,7 @@ export default {
   'sync.changed': 'Ezt egy másik eszközön módosították.',
   'sync.update': 'Frissítés',
   'sync.conflictCopy': 'Ezt a jelenetet egyidejűleg egy másik eszközön is írták. Amit itt írtál, külön változatként mentődött; a „Változatok” részben összehasonlíthatod őket.',
-  'sync.conflictKept': 'Ezt a szöveget egy másik eszközön is módosították. Az a változat maradt meg, amelyik előtted volt.',
+  'sync.conflictKept': 'Ezt a szöveget egy másik eszközön is módosították. Az a változat maradt meg, amelyik előtted volt. A másikat a „Jegyzetek” részben találod, „ütközés” címkével.',
   'revisions.conflictName': 'Másolat erről az eszközről ({date})',
   'revisions.notice': 'Ezt a változatot módosítod: „{name}” (utolsó módosítás: {date}).',
   'revisions.noticeFinished': 'Egy kész jelenet változatát módosítod: „{name}”.',

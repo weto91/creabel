@@ -65,7 +65,10 @@ export async function saveBackupConfig(patch) {
   return next;
 }
 
-/** Cómo van: { running, lastAt, error, projects: { id: { at, files } } }. Las fechas, en UTC. */
+/**
+ * Cómo van: { running, lastAt, error, projects: { id: { at, files, partial, missing } } }. Las
+ * fechas, en UTC. partial: copias a las que les falta algún archivo; missing: los que faltan en la última.
+ */
 export const backupStatus = () => ({ ...state(), running });
 export function onBackupStatus(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function emit() { for (const fn of [...listeners]) { try { fn(backupStatus()); } catch (err) { console.error(err); } } }
@@ -131,6 +134,37 @@ export function isDue(project, last, every) {
   return !day || dayOffset(day, Math.max(1, Number(every) || 1)) <= today();
 }
 
+/** El texto de un error de las copias automáticas, con los proyectos que no se han copiado. */
+export function backupErrorText(error) {
+  const names = (error && error.projects) || [];
+  return (names.length ? names.join(', ') + ': ' : '') + destErrorText(error);
+}
+
+/**
+ * Apunta una copia automática hecha y borra las que sobran: primero se guarda la nueva y después se
+ * borran las más antiguas. Si a la nueva le faltan archivos (no se han podido leer), se dice, y las
+ * completas se conservan todas: solo se borran otras a las que también les faltaba algo.
+ */
+async function keepRecord(dest, p, done, keep, stale) {
+  const before = state().projects[p.id] || {};
+  const files = [...(before.files || []), done.name];
+  let partial = (before.partial || []).filter((name) => files.includes(name));
+  if (done.missing.length) partial = [...partial, done.name];
+  while (keep > 0 && files.length > keep) {
+    const old = done.missing.length ? partial.find((name) => name !== done.name) : files[0];
+    if (!old) break;
+    try { await dest.remove(old); } catch (err) { break; /* se intentará la próxima vez */ }
+    files.splice(files.indexOf(old), 1);
+    partial = partial.filter((name) => name !== old);
+  }
+  if (stale()) return; // ha cambiado el sitio mientras se borraban
+  const record = { at: done.at, files, ...(partial.length ? { partial } : {}), ...(done.missing.length ? { missing: done.missing } : {}) };
+  await saveState({ projects: { ...state().projects, [p.id]: record }, lastAt: done.at });
+  if (done.missing.length && done.missing.join('\n') !== (before.missing || []).join('\n')) {
+    toast(t('backup.autoMissing', { name: p.name, list: done.missing.join(', ') }), 'error', 12000);
+  }
+}
+
 /** Las copias automáticas que toquen. Devuelve cuántas se han hecho. */
 export function runAutoBackups() {
   return serial(async () => {
@@ -143,23 +177,39 @@ export function runAutoBackups() {
     let made = 0;
     try {
       const dest = openDest(cfg.dest);
+      // Si a mitad se cambia el sitio o se apagan las copias, esta tanda ya no vale: lo que se
+      // apuntara como copiado no estaría en el sitio nuevo.
+      const stale = () => { const now = backupConfig(); return !now.auto || placeOf(now.dest) !== placeOf(cfg.dest); };
+      const failed = [];
+      let failure = null;
       for (const p of due) {
-        const done = await copyTo(dest, p.id, { open: false });
-        made++;
-        const files = [...((state().projects[p.id] || {}).files || []), done.name];
-        // Las que sobran: primero se guarda la nueva y después se borran las más antiguas.
-        while (cfg.keep > 0 && files.length > cfg.keep) {
-          try { await dest.remove(files[0]); } catch (err) { break; /* se intentará la próxima vez */ }
-          files.shift();
+        if (stale()) break;
+        let done;
+        try {
+          done = await copyTo(dest, p.id, { open: false });
+        } catch (err) {
+          // Si falla el sitio, falla para todos (check lanza el error). Si es este proyecto, los
+          // demás se copian igual y al final se dice cuál no.
+          if (stale()) break;
+          await dest.check();
+          console.warn('Creabel: copia de seguridad automática de', p.id, err);
+          failed.push(p.name);
+          failure = failure || err;
+          continue;
         }
-        await saveState({ projects: { ...state().projects, [p.id]: { at: done.at, files } }, lastAt: done.at, error: null });
+        if (stale()) break;
+        made++;
+        await keepRecord(dest, p, done, cfg.keep, stale);
       }
+      if (failure) throw Object.assign(new Error(String(failure.message || failure)), { code: failure.code || '', projects: failed });
+      if (state().error) await saveState({ error: null });
       warned = false;
     } catch (err) {
       console.warn('Creabel: copia de seguridad automática', err);
-      await saveState({ error: { at: stamp(), code: (err && err.code) || '', message: String((err && err.message) || err) } });
+      const error = { at: stamp(), code: (err && err.code) || '', message: String((err && err.message) || err), projects: (err && err.projects) || [] };
+      await saveState({ error });
       // Una copia que falla en silencio no sirve: se dice (una vez) y queda dicho en Ajustes.
-      if (!warned) toast(t('backup.autoFailed', { error: destErrorText(err) }), 'error', 9000);
+      if (!warned) toast(t('backup.autoFailed', { error: backupErrorText(error) }), 'error', 9000);
       warned = true;
     } finally {
       running = false;

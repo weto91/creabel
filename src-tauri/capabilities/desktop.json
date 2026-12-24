@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Permisos solo de escritorio: buscar e instalar actualizaciones, guardar en la carpeta Descargas lo que se exporta (savefile.js) y elegir la carpeta de las copias de seguridad",
+  "description": "Permisos solo de escritorio: buscar e instalar actualizaciones, guardar en la carpeta Descargas lo que se exporta y abrir los adjuntos con el programa del sistema (savefile.js) y elegir la carpeta de las copias de seguridad",
   "platforms": ["windows", "linux", "macOS"],
   "windows": ["main", "ventana-*"],
   "permissions": [
@@ -9,6 +9,10 @@
     "fs:allow-download-read",
     "fs:allow-download-write",
     "opener:allow-reveal-item-in-dir",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [{ "path": "$APPLOCALDATA/archivos/**" }]
+    },
     "dialog:allow-open"
   ]
 }

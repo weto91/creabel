@@ -82,6 +82,8 @@ export function routeExternalLinks() {
     const href = a.getAttribute('href') || '';
     if (!/^(https?:|mailto:)/i.test(href)) return;
     e.preventDefault();
+    // Los archivos propios tienen una dirección que solo existe aquí dentro (http://asset.localhost/…).
+    if (/^https?:\/\/[a-z]+\.localhost(?:[:/]|$)/i.test(href)) return;
     openExternal(href).catch((err) => console.error(err));
   });
 }

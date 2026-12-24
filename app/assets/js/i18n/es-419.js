@@ -6,6 +6,7 @@ export default {
   'error.page':'No se pudo mostrar esta página.',
   'error.upload': 'No se pudo subir el archivo. Puede que supere el tamaño máximo del servidor.',
   'save.errorToast': 'No se pudieron guardar los últimos cambios.',
+  'save.closeWarning': 'No se pudieron guardar los últimos cambios. Si cierras ahora, se perderán.',
   'settings.section.mobilebar': 'Barra del celular',
   'settings.section.mobilebar.hint': 'Los botones de la barra de abajo cuando la pantalla es estrecha, como en el celular.',
   'update.failed': 'No se pudo actualizar.',
@@ -79,6 +80,7 @@ export default {
   'backup.readme.missing': 'Estos archivos no se pudieron leer y no están en la copia: {list}',
   'backup.readme.failed': 'No se pudo preparar la copia para leer de: {list}. Los datos para restaurar están completos.',
   'backup.missingToast': 'Copia descargada, pero estos archivos no se pudieron leer y no van en ella: {list}',
+  'backup.autoMissing': 'La copia automática de «{name}» se guardó, pero estos archivos no se pudieron leer y no van en ella: {list}',
   'backup.badFileNamed': 'No se pudo leer «{name}» como copia de seguridad. Tiene que ser el .zip que descarga «Copia de seguridad» (o el .json de las copias anteriores).',
   'backup.restoredMissing': 'Proyecto restaurado, pero estos archivos no se pudieron subir: {list}',
   'backup.restoredMissingWhy': 'Proyecto restaurado, pero estos archivos no se pudieron guardar: {list}. Motivo: {reason}',
@@ -90,6 +92,6 @@ export default {
   'help.timeline': 'Los hechos en orden. Una escena aparece cuando le pones fecha (en su ficha, «Dónde y cuándo») y muestra el lugar y los personajes marcados en ella. Personajes, lugares, objetos y grupos tienen entradas propias solo si les añades eventos con fecha; al crear un evento eliges a quién pertenece: a nadie (evento general, un hecho del mundo), a uno o a varios elementos. «Seguir a» deja la línea en un solo elemento y «De lectura» ordena las escenas como en el libro, para ver dónde el relato salta atrás. En orden cronológico, dos marcas señalan dónde empieza y dónde termina el libro: son la primera y la última escena que lee el lector, que no siempre son la más antigua y la más reciente. Las escenas van destacadas, con su capítulo encima, y cada entrada lleva su identificador (E-012, ES-004). El buscador filtra la línea mientras escribes, por texto, por fecha o por identificador, y admite «&» (y) y «|» (o): el «?» que tiene al lado lo explica con ejemplos. «Exportar» saca lo que ves a CSV, JSON, Excel o Word; «Importar» lee esos mismos archivos: crea los eventos que falten, actualiza los que ya tienes con el mismo título y cambia la fecha de las escenas que existan en el libro (no crea escenas ni borra nada), después de mostrarte un resumen para que lo confirmes.',
   'sync.changed': 'Esto se cambió desde otro dispositivo.',
   'sync.conflictCopy': 'Esta escena se estaba escribiendo a la vez en otro dispositivo. Lo que escribiste aquí se guardó como una revisión aparte; compáralas desde «Revisiones».',
-  'sync.conflictKept': 'Este texto se cambió también desde otro dispositivo. Se conservó el que tenías delante.',
+  'sync.conflictKept': 'Este texto se cambió también desde otro dispositivo. Se conservó el que tenías delante. El otro está en Notas, con la etiqueta «conflicto».',
   'revisions.noticeMoved': 'Los cambios están en una revisión nueva. La anterior quedó como estaba.',
 };

@@ -2,6 +2,8 @@
 import { zip } from './zip.js';
 import { sanitizeHtml, htmlToText, escapeHtml } from '../text.js';
 import { t } from '../i18n.js';
+import { isApp, isAndroid } from '../platform.js';
+import { printOnAndroid } from '../savefile.js';
 
 const FONTS = {
   serif: { css: "'Times New Roman', Times, serif", docx: 'Times New Roman' },
@@ -168,8 +170,13 @@ export function toHtml(blocks, o) {
   return new Blob([toHtmlString(blocks, o)], { type: 'text/html;charset=utf-8' });
 }
 
-/** Abre el diálogo de impresión del navegador (desde ahí se guarda como PDF). */
-export function printDocument(blocks, o) {
+/** Abre el diálogo de impresión del navegador o de Android (desde ahí se guarda como PDF). */
+export async function printDocument(blocks, o) {
+  if (isApp && isAndroid) {
+    const L = o.layout || {};
+    await printOnAndroid(toHtml(blocks, o), o.title || 'Creabel', { width: L.pageW, height: L.pageH });
+    return;
+  }
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';

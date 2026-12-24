@@ -8,7 +8,7 @@ import {
   notFound, sortable, moveSortable, titleInput, toast, errorText, hoverPop,
 } from '../ui.js';
 import {
-  chapterKind, chaptersOrdered, chapterNumbers, chapterLabel, chapterWords, chapterStatus, scenesOf, displayName, validIds,
+  chapterKind, chaptersOrdered, chapterNumbers, chapterLabel, chapterWords, chapterStatus, scenesOf, displayName, validIds, releaseChapters,
   strandColor, strandSummary, sceneDuration, povLabel, readingLabel, scenePeople,
 } from '../model.js';
 
@@ -173,7 +173,7 @@ export async function chaptersPage({ el, pid, refresh }) {
         { label: t('chapters.deletePart'), icon: 'trash', danger: true, onClick: async () => {
           if (!(await confirmDialog(t('chapters.confirmDeletePart', { name: displayName(part) }), { danger: true, confirmLabel: t('common.delete') }))) return;
           // Los capítulos no se borran: pasan a «sin parte».
-          for (const c of items) await store.update(c.id, { parent_id: null });
+          await releaseChapters(part.id);
           await store.remove(part.id);
           refresh();
         } },

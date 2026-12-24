@@ -92,6 +92,17 @@ export function sanitizeHtml(html, opts = {}) {
 
 const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'BLOCKQUOTE', 'UL', 'OL']);
 
+/**
+ * Un <div> con ese HTML, en un documento aparte. Para tocar textos guardados sin pasar por la página:
+ * pueden venir de una copia o de otro equipo, y en un <div> del documento se cargarían sus imágenes
+ * y se ejecutarían sus «onerror» aunque no se llegara a enseñar.
+ */
+export function inertDiv(html) {
+  const div = document.implementation.createHTMLDocument('').createElement('div');
+  div.innerHTML = html || '';
+  return div;
+}
+
 function parseFragment(html) {
   const tpl = document.createElement('template');
   tpl.innerHTML = html || '';
@@ -117,6 +128,21 @@ export function htmlToText(html) {
   };
   walk(parseFragment(html));
   return out.replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * Minúsculas sin cambiar la longitud: cada letra ocupa lo mismo que en el original, de modo que una
+ * posición vale para los dos textos. (La «İ» turca, en minúscula, son dos: se deja en «i».)
+ */
+export function lowerSame(text) {
+  const low = text.toLowerCase();
+  if (low.length === text.length) return low;
+  let out = '';
+  for (const ch of text) {
+    const l = ch.toLowerCase();
+    out += l.length === ch.length ? l : l.slice(0, ch.length).padEnd(ch.length);
+  }
+  return out;
 }
 
 export function textToHtml(text) {
@@ -148,7 +174,7 @@ export function excerpt(html, max = 160) {
 /** Devuelve los Range de cada aparición de `query` dentro de `root` (no cruza párrafos). */
 export function findRanges(root, query, { caseSensitive = false, wholeWord = false } = {}) {
   if (!query) return [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   let text = '';
   let lastBlock = null;
@@ -159,9 +185,8 @@ export function findRanges(root, query, { caseSensitive = false, wholeWord = fal
     nodes.push({ node: n, start: text.length });
     text += n.data;
   }
-  const hay = caseSensitive ? text : text.toLowerCase();
-  const needle = caseSensitive ? query : query.toLowerCase();
-  if (hay.length !== text.length) return [];
+  const hay = caseSensitive ? text : lowerSame(text);
+  const needle = caseSensitive ? query : lowerSame(query);
   const isWord = (ch) => ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
   // El inicio de una coincidencia cae dentro de un nodo [0, len); el final, en (0, len].
   const locate = (offset, isEnd) => {
@@ -180,7 +205,7 @@ export function findRanges(root, query, { caseSensitive = false, wholeWord = fal
       const a = locate(idx, false);
       const b = locate(end, true);
       if (a && b) {
-        const range = document.createRange();
+        const range = root.ownerDocument.createRange();
         range.setStart(a[0], a[1]);
         range.setEnd(b[0], b[1]);
         ranges.push(range);
@@ -192,12 +217,11 @@ export function findRanges(root, query, { caseSensitive = false, wholeWord = fal
 }
 
 export function replaceInHtml(html, query, replacement, opts) {
-  const div = document.createElement('div');
-  div.innerHTML = html || '';
+  const div = inertDiv(html);
   const ranges = findRanges(div, query, opts);
   for (let i = ranges.length - 1; i >= 0; i--) {
     ranges[i].deleteContents();
-    ranges[i].insertNode(document.createTextNode(replacement));
+    ranges[i].insertNode(div.ownerDocument.createTextNode(replacement));
   }
   div.normalize();
   return { html: div.innerHTML, count: ranges.length };

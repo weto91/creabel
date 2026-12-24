@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Opslaan…',
   'save.error': 'Fout bij opslaan',
   'save.errorToast': 'De laatste wijzigingen konden niet worden opgeslagen.',
+  'save.closeWarning': 'De laatste wijzigingen konden niet worden opgeslagen. Als je nu sluit, gaan ze verloren.',
+  'save.closeAnyway': 'Toch sluiten',
 
   // ----- Navigatie -----
   'nav.main': 'Hoofdnavigatie',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'deze versie van de app kan geen verbinding maken met andere apparaten.',
   'sync.error.hub': 'de gedeelde map kon niet worden geopend ({message}). Is de poort bezet?',
   'sync.error.other': 'fout: {message}',
+  'sync.error.oldPeer': 'de andere computer heeft niet bewezen dat hij de gekoppelde is. Werk Creabel op beide apparaten bij; zijn ze al bijgewerkt, koppel ze dan opnieuw.',
   'sync.conflictRevision': 'Conflicterende versie',
   'sync.conflictNote': 'Conflicterende tekst: {name}',
   'sync.conflictTag': 'conflict',
@@ -1970,6 +1973,7 @@ export default {
   'backup.neverAuto': 'Er is nog geen automatische back-up gemaakt.',
   'backup.autoError': 'De automatische back-up is mislukt ({date}): {error}',
   'backup.autoFailed': 'De automatische back-up kon niet worden gemaakt: {error}',
+  'backup.autoMissing': 'De automatische back-up van “{name}” is opgeslagen, maar deze bestanden konden niet worden gelezen en zitten er niet in: {list}',
   'backup.perProject': 'Laatste automatische back-up van elk project',
   'backup.err.notFound': 'De map bestaat niet of is niet verbonden.',
   'backup.err.denied': 'Geen toestemming om daar te schrijven.',
@@ -2072,7 +2076,7 @@ export default {
   'sync.changed': 'Dit is vanaf een ander apparaat gewijzigd.',
   'sync.update': 'Bijwerken',
   'sync.conflictCopy': 'Aan deze scène werd tegelijk op een ander apparaat geschreven. Wat je hier hebt geschreven, is als aparte revisie opgeslagen; vergelijk ze via “Revisies”.',
-  'sync.conflictKept': 'Deze tekst is ook vanaf een ander apparaat gewijzigd. De versie die je voor je had, is bewaard.',
+  'sync.conflictKept': 'Deze tekst is ook vanaf een ander apparaat gewijzigd. De versie die je voor je had, is bewaard. De andere staat in Notities, met het label “conflict”.',
   'revisions.conflictName': 'Kopie van dit apparaat ({date})',
   'revisions.notice': 'Je wijzigt “{name}” (laatste wijziging: {date}).',
   'revisions.noticeFinished': 'Je wijzigt “{name}”, van een afgeronde scène.',

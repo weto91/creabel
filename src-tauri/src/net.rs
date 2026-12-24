@@ -7,7 +7,9 @@
 //  - inalcanzable: esa dirección no está en esta red.
 //
 // Y el descubrimiento (ver hub.rs): si el PC ha cambiado de dirección, el móvil pregunta a toda
-// la red «¿dónde estás?» con la huella del código y se queda con la dirección de quien contesta.
+// la red «¿dónde estás?» con la huella del código. Esa huella la oye cualquiera, y cualquiera puede
+// contestar: la página (local/syncer.js) no guarda ninguna dirección ni envía nada hasta que quien
+// contesta demuestra, con un reto, que conoce el código.
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 
@@ -129,7 +131,8 @@ fn discover_now(key: &str, port: u16, hints: &[String]) -> Vec<String> {
     found
 }
 
-/// Busca en la red el PC emparejado (por la huella de su código). Devuelve sus direcciones.
+/// Busca en la red el PC emparejado (por la huella de su código). Devuelve las direcciones de quienes
+/// dicen serlo: hay que comprobarlo antes de usarlas (ver arriba).
 #[tauri::command]
 pub async fn discover_peer(key: String, port: u16, hints: Vec<String>) -> Result<Vec<String>, String> {
     if key.is_empty() {

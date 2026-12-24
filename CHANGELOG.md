@@ -3,6 +3,24 @@
 Todas las versiones de Creabel, de la más reciente a la más antigua. Cada versión publicada toma
 de aquí sus notas: el apartado con su número (`## [0.1.0]`), hasta el siguiente.
 
+## [0.2.1]
+
+### Corregido
+- Sincronización: ya no se pierde texto cuando dos dispositivos cambian la misma ficha, nota o mapa.
+  Se une lo de los dos y, si es el mismo texto, el otro queda en Notas con la etiqueta «conflicto».
+- Sincronización por QR: el PC y el móvil comprueban que son los emparejados y el código ya no viaja
+  por la red. **Hay que actualizar Creabel en los dos** para que sigan sincronizándose así.
+- Sincronización: un corte de red ya no la deja parada, y un proyecto que falla no impide los demás.
+- Abrir Creabel dos veces enseña la que ya está abierta, y al cerrar o actualizar se avisa si algo no
+  se ha podido guardar.
+- Copias automáticas: si falta algún archivo se dice cuál, y las copias completas se conservan.
+- Un archivo de copia manipulado ya no puede ejecutar código al abrirlo.
+- Los PDF adjuntos se abren, y en Android se puede exportar a PDF.
+- La portada sale en «Tus proyectos»; al borrar una parte no se mezclan sus capítulos; un mapa no
+  pierde las relaciones de lo que está en la papelera; al pasar un personaje a secundario se ve todo lo
+  escrito; importar fichas de otro proyecto no cambia las de este, y un Word se divide también por sus
+  saltos de página.
+
 ## [Sin publicar]
 
 ### Añadido

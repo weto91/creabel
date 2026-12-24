@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Gardando…',
   'save.error': 'Erro ao gardar',
   'save.errorToast': 'Non se puideron gardar os últimos cambios.',
+  'save.closeWarning': 'Non se puideron gardar os últimos cambios. Se pechas agora, perderanse.',
+  'save.closeAnyway': 'Pechar igualmente',
 
   // ----- Navegación -----
   'nav.main': 'Navegación principal',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'esta versión da aplicación non pode conectarse a outros equipos.',
   'sync.error.hub': 'non se puido abrir o cartafol compartido ({message}). Está ocupado o porto?',
   'sync.error.other': 'erro: {message}',
+  'sync.error.oldPeer': 'o outro equipo non demostrou que é o emparellado. Actualiza Creabel nos dous equipos; se xa o están, volve emparellalos.',
   'sync.conflictRevision': 'Versión en conflito',
   'sync.conflictNote': 'Texto en conflito: {name}',
   'sync.conflictTag': 'conflito',
@@ -1971,6 +1974,7 @@ export default {
   'backup.neverAuto': 'Aínda non se fixo ningunha copia automática.',
   'backup.autoError': 'A copia automática fallou ({date}): {error}',
   'backup.autoFailed': 'Non se puido facer a copia automática: {error}',
+  'backup.autoMissing': 'A copia automática de «{name}» gardouse, pero estes ficheiros non se puideron ler e non van nela: {list}',
   'backup.perProject': 'Última copia automática de cada proxecto',
   'backup.err.notFound': 'O cartafol non existe ou non está conectado.',
   'backup.err.denied': 'Non hai permiso para escribir aí.',
@@ -2073,7 +2077,7 @@ export default {
   'sync.changed': 'Isto cambiouse desde outro dispositivo.',
   'sync.update': 'Actualizar',
   'sync.conflictCopy': 'Esta escena estábase escribindo á vez noutro dispositivo. O que escribiches aquí gardouse como unha revisión á parte; compáraas desde «Revisións».',
-  'sync.conflictKept': 'Este texto cambiouse tamén desde outro dispositivo. Conservouse o que tiñas diante.',
+  'sync.conflictKept': 'Este texto cambiouse tamén desde outro dispositivo. Conservouse o que tiñas diante. O outro está en Notas, coa etiqueta «conflito».',
   'revisions.conflictName': 'Copia deste dispositivo ({date})',
   'revisions.notice': 'Estás modificando «{name}» (último cambio: {date}).',
   'revisions.noticeFinished': 'Estás modificando «{name}», dunha escena rematada.',

@@ -17,7 +17,7 @@
 import { api } from './api.js';
 import { store } from './store.js';
 import { t, tn } from './i18n.js';
-import { uid, dataUrlToBlob, slugify, today, formatTimestamp } from './text.js';
+import { uid, dataUrlToBlob, slugify, today, formatTimestamp, sanitizeHtml } from './text.js';
 import { saveFile } from './savefile.js';
 import { isApp, isAndroid } from './platform.js';
 import { toast, errorText } from './ui.js';
@@ -99,7 +99,7 @@ async function readableFiles(pid, report, open) {
     try { await fn(); } catch (err) { console.error(err); report.failed.push(label); }
   };
   try {
-    if (opened) await store.open(pid); else await store.flush();
+    if (opened) await store.open(pid, { aside: true }); else await store.flush();
     const [{ buildNovel, buildDossier }, { toDocx, toTxt }, { buildElementsFile, IO_TYPES }] = await Promise.all([
       import('./export/build.js'), import('./export/formats.js'), import('./export/elements.js'),
     ]);
@@ -370,7 +370,8 @@ export async function importBackup(backup, overrides = {}) {
     name: e.name || '',
     status: e.status || 0,
     data: remap(e.data || {}),
-    body: e.body || '',
+    // Un archivo de copia puede venir de cualquier sitio: solo entra el formato que admite el editor.
+    body: sanitizeHtml(e.body || '', { keepTodos: true }),
     words: e.words || 0,
     chars: e.chars || 0,
     // Las fechas de creación y de último cambio se conservan (las copias anteriores no las traían).

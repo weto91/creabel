@@ -54,6 +54,8 @@ export default {
   'save.saving': 'S’està desant…',
   'save.error': 'Error en desar',
   'save.errorToast': 'No s’han pogut desar els darrers canvis.',
+  'save.closeWarning': 'No s’han pogut desar els darrers canvis. Si tanques ara, es perdran.',
+  'save.closeAnyway': 'Tanca igualment',
 
   // ----- Navegació -----
   'nav.main': 'Navegació principal',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'aquesta versió de l’aplicació no es pot connectar a altres equips.',
   'sync.error.hub': 'no s’ha pogut obrir la carpeta compartida ({message}). Potser el port està ocupat?',
   'sync.error.other': 'error: {message}',
+  'sync.error.oldPeer': 'l’altre equip no ha demostrat que és l’emparellat. Actualitza Creabel als dos equips; si ja ho estan, torna’ls a emparellar.',
   'sync.conflictRevision': 'Versió en conflicte',
   'sync.conflictNote': 'Text en conflicte: {name}',
   'sync.conflictTag': 'conflicte',
@@ -1971,6 +1974,7 @@ export default {
   'backup.neverAuto': 'Encara no s’ha fet cap còpia automàtica.',
   'backup.autoError': 'La còpia automàtica ha fallat ({date}): {error}',
   'backup.autoFailed': 'No s’ha pogut fer la còpia automàtica: {error}',
+  'backup.autoMissing': 'La còpia automàtica de «{name}» s’ha desat, però aquests fitxers no s’han pogut llegir i no hi són: {list}',
   'backup.perProject': 'Última còpia automàtica de cada projecte',
   'backup.err.notFound': 'La carpeta no existeix o no està connectada.',
   'backup.err.denied': 'No hi ha permís per escriure-hi.',
@@ -2073,7 +2077,7 @@ export default {
   'sync.changed': 'Això s’ha canviat des d’un altre dispositiu.',
   'sync.update': 'Actualitza',
   'sync.conflictCopy': 'Aquesta escena s’estava escrivint alhora en un altre dispositiu. El que has escrit aquí s’ha desat com una revisió a part; compara-les des de «Revisions».',
-  'sync.conflictKept': 'Aquest text també es va canviar des d’un altre dispositiu. S’ha conservat el que tenies davant.',
+  'sync.conflictKept': 'Aquest text també es va canviar des d’un altre dispositiu. S’ha conservat el que tenies davant. L’altre és a Notes, amb l’etiqueta «conflicte».',
   'revisions.conflictName': 'Còpia d’aquest dispositiu ({date})',
   'revisions.notice': 'Estàs modificant «{name}» (darrer canvi: {date}).',
   'revisions.noticeFinished': 'Estàs modificant «{name}», d’una escena acabada.',

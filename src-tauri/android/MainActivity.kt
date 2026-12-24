@@ -37,6 +37,16 @@
 //  - saveEnd(id): lo cierra. Devuelve "" o el error;
 //  - saveAbort(id): lo deja (y, si el archivo es nuevo, lo borra para que no quede a medias).
 //
+// Abrir un adjunto con otra aplicación (un PDF) e imprimir (la vista web de Android no tiene
+// window.print(): sin esto no se puede hacer un PDF). La página deja antes el archivo en la carpeta
+// temporal de la aplicación:
+//  - tempStart(id, name): lo crea. Se escribe y se cierra como los demás (saveChunk, saveEnd,
+//    saveAbort). Devuelve "" o el error;
+//  - tempOpen(id): lo abre con la aplicación que tenga Android para él. Devuelve "" o el error;
+//  - tempPrint(id, title, width, height): es un documento HTML; abre el diálogo de impresión de
+//    Android, que también lo guarda como PDF. Medidas de la página en mm (0: las que diga Android).
+//    La respuesta, en saveState(id): "ready", o "error" y el motivo.
+//
 // Carpeta de las copias automáticas: el usuario la elige con el selector de Android (el teléfono,
 // una tarjeta, o la de una aplicación que añada carpetas de red o de nube) y el permiso para esa
 // carpeta se conserva. Las usa backupdest.js:
@@ -58,6 +68,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -67,26 +79,34 @@ import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.io.FileOutputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private const val PREFS = "creabel"
 private const val ASKED = "localNetworkAsked"
 private const val CRASH_FILE = "ultimo-cierre.txt"
+private const val TEMP_DIR = "temporal"
+private const val DAY_MS = 24L * 60 * 60 * 1000
 private var crashRecorderInstalled = false
 
 // Un archivo que se está guardando: lo que ha elegido el usuario y por dónde se escribe.
@@ -109,6 +129,9 @@ class MainActivity : TauriActivity() {
   @Volatile private var choosing: PendingSave? = null
   private val trees = ConcurrentHashMap<String, String>()
   @Volatile private var choosingTree: String? = null
+  private val temps = ConcurrentHashMap<String, File>()
+  // Lo que se está imprimiendo: tiene que seguir existiendo mientras Android lo lee.
+  private var printing: WebView? = null
 
   // Apunta el error que cierra la aplicación y deja que Android siga con lo suyo.
   private fun installCrashRecorder() {
@@ -344,7 +367,120 @@ class MainActivity : TauriActivity() {
   private fun create(tree: Uri, name: String): Uri =
     DocumentsContract.createDocument(contentResolver, rootOf(tree), mimeOf(name), name) ?: throw IllegalStateException("createDocument")
 
+  // ---------- Abrir e imprimir ----------
+
+  // Hace algo en el hilo de la pantalla y espera a que termine (la página llama desde otro).
+  private fun <T> onScreen(block: () -> T): T {
+    val task = FutureTask(Callable { block() })
+    runOnUiThread(task)
+    try {
+      return task.get()
+    } catch (error: ExecutionException) {
+      throw error.cause ?: error
+    }
+  }
+
+  // Cada archivo va en su carpeta, para que conserve el nombre. Los de otros días se borran.
+  private fun newTemp(id: String, name: String): File {
+    val folder = File(cacheDir, TEMP_DIR)
+    val old = System.currentTimeMillis() - DAY_MS
+    folder.listFiles()?.forEach { if (it.lastModified() < old) it.deleteRecursively() }
+    val place = File(folder, id.filter { it.isLetterOrDigit() }.ifEmpty { "x" })
+    place.mkdirs()
+    val clean = name.map { if (it.isISOControl() || it in "\\/:*?\"<>|") '_' else it }.joinToString("").trim().takeLast(120)
+    return File(place, if (clean.isEmpty() || clean.all { it == '.' }) "archivo" else clean)
+  }
+
+  private fun printHtml(id: String, html: String, title: String, width: Double, height: Double) {
+    val answer = { state: String, detail: String ->
+      saves[id]?.let {
+        it.detail = detail
+        it.state = state
+      }
+      notifySave()
+    }
+    printing?.destroy()
+    val view = WebView(this)
+    printing = view
+    view.webViewClient = object : WebViewClient() {
+      private var asked = false
+
+      override fun onPageFinished(loaded: WebView, url: String?) {
+        if (asked) return
+        asked = true
+        try {
+          val manager = getSystemService(PRINT_SERVICE) as PrintManager
+          val attributes = PrintAttributes.Builder()
+          if (width > 0 && height > 0) {
+            // En milésimas de pulgada.
+            val mils = { mm: Double -> Math.round(mm / 25.4 * 1000).toInt() }
+            attributes.setMediaSize(PrintAttributes.MediaSize("creabel", title.ifEmpty { "Creabel" }, mils(width), mils(height)))
+          }
+          manager.print(title.ifEmpty { "Creabel" }, loaded.createPrintDocumentAdapter(title.ifEmpty { "Creabel" }), attributes.build())
+          answer("ready", "")
+        } catch (error: Throwable) {
+          answer("error", messageOf(error))
+        }
+      }
+    }
+    // Sin dirección base y sin JavaScript (que es como viene una WebView): el documento lo lleva todo.
+    view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+  }
+
   inner class CreabelBridge {
+    @JavascriptInterface
+    fun tempStart(id: String, name: String): String {
+      val save = PendingSave(id, name)
+      return try {
+        val file = newTemp(id, name)
+        save.out = FileOutputStream(file)
+        save.state = "ready"
+        temps[id] = file
+        saves[id] = save
+        ""
+      } catch (error: Throwable) {
+        messageOf(error)
+      }
+    }
+
+    @JavascriptInterface
+    fun tempOpen(id: String): String = try {
+      val file = temps.remove(id) ?: throw IllegalStateException("tempOpen")
+      // (El manifiesto que genera Tauri ya declara este proveedor, con la carpeta temporal.)
+      val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", file)
+      val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, mimeOf(file.name))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      onScreen { startActivity(intent) }
+      ""
+    } catch (error: Throwable) {
+      messageOf(error)
+    }
+
+    @JavascriptInterface
+    fun tempPrint(id: String, title: String, width: Double, height: Double) {
+      val save = PendingSave(id, title)
+      saves[id] = save
+      try {
+        val file = temps.remove(id) ?: throw IllegalStateException("tempPrint")
+        val html = file.readText()
+        file.delete()
+        runOnUiThread {
+          try {
+            printHtml(id, html, title, width, height)
+          } catch (error: Throwable) {
+            save.detail = messageOf(error)
+            save.state = "error"
+            notifySave()
+          }
+        }
+      } catch (error: Throwable) {
+        save.detail = messageOf(error)
+        save.state = "error"
+        notifySave()
+      }
+    }
+
     @JavascriptInterface
     fun saveStart(id: String, name: String) {
       runOnUiThread { startSave(PendingSave(id, name)) }
@@ -385,6 +521,7 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun saveAbort(id: String) {
       saves[id]?.let { closeSave(it, true) }
+      temps.remove(id)?.delete()
     }
 
     @JavascriptInterface

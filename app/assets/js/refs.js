@@ -7,6 +7,8 @@ import { h, clear, icon } from './dom.js';
 import { t, tn } from './i18n.js';
 import { store } from './store.js';
 import { api } from './api.js';
+import { isApp } from './platform.js';
+import { openFile } from './savefile.js';
 import { btn, addBtn, linkBtn, confirmDialog, modal, pickDialog, promptDialog, toast, errorText } from './ui.js';
 import { allScenesOrdered, chapterLabel, chapterNumbers, chaptersOrdered, displayName, entityHref, entityLabel, kindsFor, kindGroup } from './model.js';
 
@@ -135,6 +137,15 @@ function viewFile(file) {
   if (isSvg(file)) m.box.classList.add('modal-xl');
 }
 
+/** En la aplicación, un adjunto se abre con el programa del sistema; en un navegador vale el enlace. */
+const openHere = (file) => async (e) => {
+  if (!isApp) return;
+  e.preventDefault();
+  try {
+    await openFile({ name: file.name, url: api.imageUrl(file), blob: () => api.imageBlob(file) });
+  } catch (err) { toast(errorText(err), 'error', 6000); }
+};
+
 const isSvg = (file) => (file.mime || file.type) === 'image/svg+xml' || /\.svg$/i.test(file.name || '');
 
 /**
@@ -195,12 +206,12 @@ export function filesPanel(entity) {
         h('img', { class: isSvg(file) ? 'is-svg' : null, src: api.imageUrl(file), alt: file.name || '', loading: 'lazy', onclick: () => viewFile(file) }),
         h('figcaption', h('span.file-name', file.name || ''),
           // Un plano o un mapa se lee mejor a pantalla completa, con el zoom del navegador.
-          h('a.btn.btn-ghost.btn-sm.btn-icon', { href: api.imageUrl(file), target: '_blank', rel: 'noopener', title: t('reference.openFile') }, icon('external', 15)),
+          h('a.btn.btn-ghost.btn-sm.btn-icon', { href: api.imageUrl(file), target: '_blank', rel: 'noopener', title: t('reference.openFile'), onclick: openHere(file) }, icon('external', 15)),
           btn('', { icon: 'trash', small: true, kind: 'ghost', title: t('common.delete'), onClick: () => remove(file) }))))));
     }
     if (docs.length) {
       wrap.append(h('ul.ref-list', docs.map((file) => h('li.ref-row',
-        h('a.ref-main', { href: api.imageUrl(file), target: '_blank', rel: 'noopener' }, icon('note', 15), h('span.ref-name', file.name || 'PDF')),
+        h('a.ref-main', { href: api.imageUrl(file), target: '_blank', rel: 'noopener', onclick: openHere(file) }, icon('note', 15), h('span.ref-name', file.name || 'PDF')),
         btn('', { icon: 'trash', small: true, kind: 'ghost', title: t('common.delete'), onClick: () => remove(file) })))));
     }
   };

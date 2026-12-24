@@ -213,9 +213,24 @@ async function readOdt(zip) {
 /** Lee un archivo .docx u .odt y devuelve sus párrafos: [{ text, html, level, pageBreak, skip }] */
 export async function readDraft(file) {
   const zip = openZip(await file.arrayBuffer());
-  if (zip.names.includes('word/document.xml')) return readDocx(zip);
-  if (zip.names.includes('content.xml')) return readOdt(zip);
+  if (zip.names.includes('word/document.xml')) return carryBreaks(await readDocx(zip));
+  if (zip.names.includes('content.xml')) return carryBreaks(await readOdt(zip));
   throw new Error('unknown-format');
+}
+
+/**
+ * Word suele guardar el salto de página (Ctrl+Intro) en un párrafo vacío: la marca pasa al siguiente
+ * que tenga texto, que es el que empieza en la página nueva.
+ */
+export function carryBreaks(paras) {
+  let waiting = false;
+  for (const p of paras) {
+    if (p.pageBreak) waiting = true;
+    const starts = !!p.text && !p.skip;
+    p.pageBreak = waiting && starts;
+    if (starts) waiting = false;
+  }
+  return paras;
 }
 
 // ---------- Reparto en capítulos y escenas ----------

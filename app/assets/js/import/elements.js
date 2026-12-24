@@ -267,7 +267,9 @@ function fromJson(text, cols) {
   if (data && !Array.isArray(data) && (data.creabel === 'ficha' || (data.name !== undefined && !Array.isArray(data.items)))) return [rowFromJson(data, cols)];
   const items = Array.isArray(data) ? data : data && Array.isArray(data.items) ? data.items : null;
   if (!items) throw new Error('bad-format');
-  return items.filter((it) => it && typeof it === 'object').map((it) => rowFromJson(it, cols));
+  const rows = items.filter((it) => it && typeof it === 'object').map((it) => rowFromJson(it, cols));
+  rows.projectId = data.project_id || ''; // de qué proyecto salió (lo mira planElementsImport)
+  return rows;
 }
 
 function fromTable(matrix, cols) {
@@ -688,6 +690,17 @@ export function planElementsImport(type, rows, ct, { target = null, bound = null
   const codeNumber = (code) => { const m = /^(\p{L}{1,3})-0*(\d+)$/u.exec(plain(code)); return m && prefixes.has(m[1]) ? Number(m[2]) : 0; };
   const byCode = new Map(mine.filter((e) => entityCode(e)).map((e) => [e.data.num, e]));
   const byName = new Map(mine.map((e) => [plain(e.name), e]));
+  // Los identificadores se repiten de un proyecto a otro (todos tienen un P-003), así que solo dicen
+  // qué ficha es si el archivo salió de este. El JSON lo lleva apuntado; en los demás formatos se
+  // deduce: si al menos la mitad de los identificadores van con el nombre que tienen aquí.
+  const sameName = (e, name) => !!e && plain(e.name) === plain(clean(name));
+  const coded = rows.filter((r) => codeNumber(r.values.code || ''));
+  const agree = coded.filter((r) => sameName(byCode.get(codeNumber(r.values.code)), r.values.name)).length;
+  const fromHere = rows.projectId ? rows.projectId === store.project.id : agree > 0 && agree * 2 >= coded.length;
+  const codeMatch = (v, name) => {
+    const e = v.code ? byCode.get(codeNumber(v.code)) : null;
+    return e && (fromHere || sameName(e, name)) ? e : null;
+  };
   const nameIndex = (types) => new Map(types.flatMap((ty) => store.list(ty).map((e) => [plain(displayName(e)), e])));
   const characters = nameIndex(['character']);
   const places = nameIndex(['location']);
@@ -737,7 +750,7 @@ export function planElementsImport(type, rows, ct, { target = null, bound = null
         if (parsed.values.description) v.description = parsed.values.description; else delete v.description;
       }
     }
-    let e = target || (bound ? bound.get(row) : (v.code && byCode.get(codeNumber(v.code))) || byName.get(plain(name))) || null;
+    let e = target || (bound ? bound.get(row) : codeMatch(v, name) || byName.get(plain(name))) || null;
     if (e && used.has(e.id)) e = null; // dos filas no pueden ser el mismo elemento
     if (e) { used.add(e.id); plan.bound.set(row, e); }
     // La ficha completa lleva de título el nombre con su detalle («Sala, Nave, País»): no es un nombre nuevo.

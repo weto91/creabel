@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Enregistrement…',
   'save.error': 'Erreur d’enregistrement',
   'save.errorToast': 'Impossible d’enregistrer les dernières modifications.',
+  'save.closeWarning': 'Impossible d’enregistrer les dernières modifications. Si vous fermez maintenant, elles seront perdues.',
+  'save.closeAnyway': 'Fermer quand même',
 
   // ----- Navigation -----
   'nav.main': 'Navigation principale',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'cette version de l’application ne peut pas se connecter à d’autres ordinateurs.',
   'sync.error.hub': 'impossible d’ouvrir le dossier partagé ({message}). Le port est-il déjà utilisé ?',
   'sync.error.other': 'erreur : {message}',
+  'sync.error.oldPeer': 'l’autre ordinateur n’a pas prouvé qu’il est bien celui associé. Mettez Creabel à jour sur les deux appareils ; s’ils le sont déjà, associez-les à nouveau.',
   'sync.conflictRevision': 'Version en conflit',
   'sync.conflictNote': 'Texte en conflit : {name}',
   'sync.conflictTag': 'conflit',
@@ -1971,6 +1974,7 @@ export default {
   'backup.neverAuto': 'Aucune sauvegarde automatique n’a encore été faite.',
   'backup.autoError': 'La sauvegarde automatique a échoué ({date}) : {error}',
   'backup.autoFailed': 'Impossible de faire la sauvegarde automatique : {error}',
+  'backup.autoMissing': 'La sauvegarde automatique de « {name} » a été enregistrée, mais ces fichiers n’ont pas pu être lus et n’y figurent pas : {list}',
   'backup.perProject': 'Dernière sauvegarde automatique de chaque projet',
   'backup.err.notFound': 'Le dossier n’existe pas ou n’est pas connecté.',
   'backup.err.denied': 'Pas d’autorisation pour écrire à cet endroit.',
@@ -2073,7 +2077,7 @@ export default {
   'sync.changed': 'Ceci a été modifié depuis un autre appareil.',
   'sync.update': 'Actualiser',
   'sync.conflictCopy': 'Cette scène était en cours d’écriture en même temps sur un autre appareil. Ce que vous avez écrit ici a été enregistré comme une révision à part ; comparez-les depuis « Révisions ».',
-  'sync.conflictKept': 'Ce texte a aussi été modifié depuis un autre appareil. C’est celui que vous aviez sous les yeux qui a été conservé.',
+  'sync.conflictKept': 'Ce texte a aussi été modifié depuis un autre appareil. C’est celui que vous aviez sous les yeux qui a été conservé. L’autre se trouve dans Notes, avec l’étiquette « conflit ».',
   'revisions.conflictName': 'Copie de cet appareil ({date})',
   'revisions.notice': 'Vous modifiez « {name} » (dernière modification : {date}).',
   'revisions.noticeFinished': 'Vous modifiez « {name} », d’une scène terminée.',

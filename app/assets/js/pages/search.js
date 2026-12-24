@@ -3,7 +3,7 @@
 import { h, clear, icon } from '../dom.js';
 import { t, tn } from '../i18n.js';
 import { store } from '../store.js';
-import { htmlToText, replaceInHtml, textStats, escapeHtml } from '../text.js';
+import { htmlToText, replaceInHtml, textStats, escapeHtml, lowerSame } from '../text.js';
 import { btn, pageHeader, confirmDialog, toast, errorText } from '../ui.js';
 import { allScenesOrdered, chapterNumbers, chapterLabel, displayName, entityHref, entityLabel, mapTexts, textsOf } from '../model.js';
 
@@ -31,8 +31,8 @@ function loadScope() {
 }
 
 function findAll(text, query, { caseSensitive, wholeWord }) {
-  const hay = caseSensitive ? text : text.toLowerCase();
-  const needle = caseSensitive ? query : query.toLowerCase();
+  const hay = caseSensitive ? text : lowerSame(text);
+  const needle = caseSensitive ? query : lowerSame(query);
   const isWord = (ch) => ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
   const hits = [];
   let i = 0;
@@ -174,7 +174,10 @@ export async function searchPage({ el, query }) {
   const planReplace = async (q, replacement) => {
     const o = opts();
     const changes = [];
-    const all = scope.has('text') ? await sceneTexts() : null;
+    // Los textos se leen de nuevo: los de la búsqueda pueden haber cambiado desde entonces, y el
+    // almacén tiene que saber sobre qué versión se va a escribir.
+    const all = scope.has('text') ? await store.sceneTexts({ toEdit: true }) : null;
+    store.settleTexts();
     for (const e of store.entities.values()) {
       if (e.type === 'revision' || e.type === 'session') continue;
       if (e.type === 'scene') {

@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Čuvanje…',
   'save.error': 'Greška pri čuvanju',
   'save.errorToast': 'Poslednje izmene nisu sačuvane.',
+  'save.closeWarning': 'Poslednje izmene nisu sačuvane. Ako sada zatvorite, biće izgubljene.',
+  'save.closeAnyway': 'Ipak zatvori',
 
   // ----- Navigacija -----
   'nav.main': 'Glavna navigacija',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'ova verzija aplikacije ne može da se poveže s drugim računarima.',
   'sync.error.hub': 'deljena fascikla nije mogla da se otvori ({message}). Da li je port zauzet?',
   'sync.error.other': 'greška: {message}',
+  'sync.error.oldPeer': 'drugi računar nije dokazao da je upareni. Ažurirajte Creabel na oba uređaja; ako su već ažurirani, uparite ih ponovo.',
   'sync.conflictRevision': 'Verzija u sukobu',
   'sync.conflictNote': 'Tekst u sukobu: {name}',
   'sync.conflictTag': 'sukob',
@@ -2082,6 +2085,7 @@ export default {
   'backup.neverAuto': 'Još nije napravljena nijedna automatska kopija.',
   'backup.autoError': 'Automatska kopija nije uspela ({date}): {error}',
   'backup.autoFailed': 'Automatska kopija nije mogla da se napravi: {error}',
+  'backup.autoMissing': 'Automatska kopija „{name}“ je sačuvana, ali ove datoteke nisu mogle da se pročitaju i nisu u njoj: {list}',
   'backup.perProject': 'Poslednja automatska kopija svakog projekta',
   'backup.err.notFound': 'Fascikla ne postoji ili nije povezana.',
   'backup.err.denied': 'Nema dozvole za upisivanje tamo.',
@@ -2189,7 +2193,7 @@ export default {
   'sync.changed': 'Ovo je izmenjeno na drugom uređaju.',
   'sync.update': 'Osveži',
   'sync.conflictCopy': 'Ova scena se istovremeno pisala i na drugom uređaju. Ono što ste ovde napisali sačuvano je kao posebna revizija; uporedite ih u bloku „Revizije“.',
-  'sync.conflictKept': 'Ovaj tekst je izmenjen i na drugom uređaju. Zadržan je onaj koji ste imali pred sobom.',
+  'sync.conflictKept': 'Ovaj tekst je izmenjen i na drugom uređaju. Zadržan je onaj koji ste imali pred sobom. Drugi je u odeljku „Beleške“, sa oznakom „sukob“.',
   'revisions.conflictName': 'Kopija sa ovog uređaja ({date})',
   'revisions.notice': 'Menjate „{name}“ (poslednja izmena: {date}).',
   'revisions.noticeFinished': 'Menjate „{name}“, iz završene scene.',

@@ -85,10 +85,8 @@ export async function projectsPage({ el, refresh }) {
   // La portada del proyecto, si tiene; si no (o si la imagen no carga), el icono de siempre.
   const projectCover = (p) => {
     const fallback = () => h('span.project-card-icon', icon('book', 26));
-    let data = p.data;
-    if (typeof data === 'string') { try { data = JSON.parse(data); } catch (err) { data = null; } }
-    if (!data || !data.cover) return fallback();
-    const img = h('img.project-card-cover', { src: api.imageUrl({ id: data.cover }), alt: '', loading: 'lazy' });
+    if (!p.cover_url) return fallback();
+    const img = h('img.project-card-cover', { src: p.cover_url, alt: '', loading: 'lazy' });
     img.addEventListener('error', () => img.replaceWith(fallback()));
     return img;
   };

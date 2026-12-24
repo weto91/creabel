@@ -49,6 +49,15 @@ pub async fn open_window(app: AppHandle, route: String) -> Result<String, String
     Ok(label)
 }
 
+/// Trae al frente la ventana principal (se ha intentado abrir Creabel otra vez: ver lib.rs).
+pub fn show_main(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+}
+
 /// Al cerrarse la ventana principal, se cierran las demás: sin ella no tienen datos.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() != "main" {

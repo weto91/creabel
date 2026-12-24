@@ -12,7 +12,7 @@ import { session } from './session.js';
 import { setRoutes, startRouter, refresh } from './router.js';
 import { h } from './dom.js';
 import { t } from './i18n.js';
-import { btn, toast } from './ui.js';
+import { btn, toast, confirmDialog } from './ui.js';
 import { fatalScreen } from './pages/fatal.js';
 import { projectsPage } from './pages/projects.js';
 import { homePage } from './pages/home.js';
@@ -132,7 +132,8 @@ function watchRemoteChanges() {
       if (editing()) showNotice();
       else refresh({ keepScroll: true });
     } else if (evt.type === 'conflict') {
-      toast(t(evt.kept === 'both' ? 'sync.conflictCopy' : 'sync.conflictKept'), 'info', 12000);
+      // Sin copia no hay nada que contar: el otro texto estaba vacío o era el mismo.
+      if (evt.copy) toast(t(evt.kept === 'both' ? 'sync.conflictCopy' : 'sync.conflictKept'), 'info', 12000);
       if (evt.kept === 'both') refresh({ keepScroll: true });
     }
   });
@@ -161,14 +162,22 @@ async function boot() {
 
   if (isApp) {
     // En la aplicación no se pregunta al cerrar la ventana: se guarda lo pendiente y se cierra.
-    const t = tauri();
-    const win = t && t.window && t.window.getCurrentWindow ? t.window.getCurrentWindow() : null;
+    // Solo si algo no se ha podido guardar se avisa, y decide el usuario.
+    const T = tauri();
+    const win = T && T.window && T.window.getCurrentWindow ? T.window.getCurrentWindow() : null;
     if (win && win.onCloseRequested) {
-      win.onCloseRequested(async () => {
+      let asking = false; // ya hay un aviso en pantalla: pulsar otra vez la X no abre otro
+      win.onCloseRequested(async (event) => {
+        if (asking) { event.preventDefault(); return; }
+        asking = true;
+        let saved = false;
         // La principal espera a que las demás ventanas guarden lo suyo (a través de ella).
-        try { await flushOtherWindows(); } catch (err) { console.error(err); }
-        try { await store.flush(); } catch (err) { console.error(err); }
-        sayGoodbye();
+        try { saved = await flushOtherWindows(); } catch (err) { console.error(err); }
+        try { saved = (await store.flush()) && saved; } catch (err) { console.error(err); saved = false; }
+        const leave = saved || await confirmDialog(t('save.closeWarning'), { danger: true, confirmLabel: t('save.closeAnyway') });
+        asking = false;
+        if (leave) sayGoodbye();
+        else event.preventDefault();
       });
     }
   } else {

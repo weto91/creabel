@@ -14,7 +14,7 @@ import { downloadBackup } from '../backup.js';
 import { syncConfig, isLocalServer } from '../local/syncer.js';
 import { needLocalNetwork } from './syncsettings.js';
 import { destKinds, openDest, pickFolder, releaseDest, destErrorText } from '../backupdest.js';
-import { autoBackupAvailable, backupConfig, saveBackupConfig, backupStatus, onBackupStatus, backupNow, runAutoBackups } from '../autobackup.js';
+import { autoBackupAvailable, backupConfig, saveBackupConfig, backupStatus, onBackupStatus, backupNow, runAutoBackups, backupErrorText } from '../autobackup.js';
 
 const EVERY = [1, 2, 3, 7, 14, 30];
 const KEEP = [3, 5, 10, 20, 50, 0];
@@ -96,9 +96,13 @@ export function backupSection() {
     const s = backupStatus();
     clear(statusBox);
     if (s.running) statusBox.append(h('p.sync-state', icon('sync', 15), t('projects.exporting')));
-    else if (s.error) statusBox.append(h('p.sync-state.is-error', t('backup.autoError', { date: formatTimestamp(s.error.at), error: destErrorText(s.error) })));
+    else if (s.error) statusBox.append(h('p.sync-state.is-error', t('backup.autoError', { date: formatTimestamp(s.error.at), error: backupErrorText(s.error) })));
     if (s.lastAt) statusBox.append(h('p.sync-state' + (s.error ? '' : '.is-ok'), t('backup.lastAuto', { date: formatTimestamp(s.lastAt) })));
     else if (cfg.auto && !s.running && !s.error) statusBox.append(h('p.sync-state', t('backup.neverAuto')));
+    for (const p of projects) {
+      const { missing } = s.projects[p.id] || {};
+      if (missing && missing.length) statusBox.append(h('p.sync-state.is-error', t('backup.autoMissing', { name: p.name, list: missing.join(', ') })));
+    }
     const rows = projects.filter((p) => (s.projects[p.id] || {}).at);
     if (rows.length) {
       statusBox.append(h('details.sync-help', h('summary', t('backup.perProject')),

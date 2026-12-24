@@ -9,6 +9,8 @@
 //    instala las versiones nuevas;
 //  - barcode-scanner (solo Android): lee el código QR para emparejar con el PC;
 //  - dialog (solo escritorio): elegir la carpeta de las copias de seguridad;
+//  - single-instance (solo escritorio): al abrir Creabel otra vez se enseña la que ya está abierta.
+//    Cada una tendría los datos en su memoria y guardaría encima de lo que ha guardado la otra;
 //  - en escritorio, el servidor de emparejamiento (hub.rs), las ventanas nuevas (ventanas.rs),
 //    las copias de seguridad en una carpeta (copias.rs) y el aviso de si es la versión de la
 //    tienda (tienda.rs);
@@ -26,7 +28,13 @@ mod ventanas;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // Tiene que ser el primero: si ya hay una abierta, esta se cierra sin llegar a los datos.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| ventanas::show_main(app)));
+
+    let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_fs::init())

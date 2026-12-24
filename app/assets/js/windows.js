@@ -157,24 +157,30 @@ async function serve() {
 
 /**
  * Antes de cerrar la principal: las demás guardan lo pendiente (a través de ella). Espera a
- * que respondan todas o, como mucho, unos segundos.
+ * que respondan todas o, como mucho, unos segundos. Devuelve false si alguna no ha podido guardar.
  */
 export async function flushOtherWindows() {
-  if (!isDesktopApp || isSecondaryWindow || !others.size || !events()) return;
+  if (!isDesktopApp || isSecondaryWindow || !others.size || !events()) return true;
   const waiting = new Set(others);
   let unlisten = null;
+  let failed = false;
   await new Promise((resolve) => {
-    const timer = setTimeout(resolve, 4000);
+    // La que no contesta puede tener algo sin guardar: cuenta como fallo.
+    const timer = setTimeout(() => { failed = true; resolve(); }, 4000);
     const done = (label) => {
       waiting.delete(label);
       if (!waiting.size) { clearTimeout(timer); resolve(); }
     };
-    events().listen(FLUSHED, (e) => done(e.payload && e.payload.from)).then((fn) => {
+    events().listen(FLUSHED, (e) => {
+      if (e.payload && e.payload.saved === false) failed = true;
+      done(e.payload && e.payload.from);
+    }).then((fn) => {
       unlisten = fn;
       for (const label of [...waiting]) events().emitTo(label, FLUSH, {}).catch(() => done(label));
     }).catch(() => { clearTimeout(timer); resolve(); });
   });
   if (unlisten) unlisten();
+  return !failed;
 }
 
 // ---------- En todas las ventanas ----------
@@ -182,7 +188,8 @@ export async function flushOtherWindows() {
 /** Abre una página de Creabel («#/p/…») en una ventana nueva. */
 export async function openWindow(hash) {
   try {
-    await store.flush();
+    // La ventana nueva lee lo guardado: sin guardar, enseñaría un texto viejo y se escribiría sobre él.
+    if (!(await store.flush())) { toast(t('save.errorToast'), 'error', 8000); return; }
     await invoke('open_window', { route: String(hash || location.hash || '#/') });
   } catch (err) {
     toast(t('window.failed') + ' ' + errorText(err), 'error');
@@ -294,8 +301,9 @@ export async function initWindows({ refresh }) {
 
   if (isSecondaryWindow) {
     await events().listen(FLUSH, async () => {
-      try { await store.flush(); } catch (err) { console.error(err); }
-      events().emitTo('main', FLUSHED, { from: windowLabel }).catch(() => {});
+      let saved = false;
+      try { saved = await store.flush(); } catch (err) { console.error(err); }
+      events().emitTo('main', FLUSHED, { from: windowLabel, saved }).catch(() => {});
     });
     events().emitTo('main', HELLO, { from: windowLabel }).catch(() => {});
   }

@@ -7,6 +7,7 @@
 import { h } from './dom.js';
 import { t } from './i18n.js';
 import { store } from './store.js';
+import { flushOtherWindows } from './windows.js';
 import { btn, modal, toast, errorText } from './ui.js';
 import { tauri, invoke, isDesktopApp, isStoreApp } from './platform.js';
 
@@ -50,11 +51,12 @@ export async function checkForUpdate({ quiet = true } = {}) {
 
 /** Descarga e instala la versión nueva. La aplicación se cierra al abrirse el instalador. */
 export async function installUpdate(update) {
-  try {
-    await store.flush();
-  } catch (err) {
-    // Lo pendiente se intenta guardar; si falla, se avisa y no se actualiza.
-    toast(errorText(err), 'error', 8000);
+  // El instalador cierra la aplicación: antes tiene que estar todo guardado, también lo de las
+  // demás ventanas. Si algo no se puede guardar, se avisa y no se actualiza.
+  let saved = false;
+  try { saved = await flushOtherWindows(); saved = (await store.flush()) && saved; } catch (err) { console.error(err); saved = false; }
+  if (!saved) {
+    toast(t('save.errorToast'), 'error', 8000);
     return;
   }
   let total = 0;

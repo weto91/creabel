@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Salvando…',
   'save.error': 'Erro ao salvar',
   'save.errorToast': 'Não foi possível salvar as últimas alterações.',
+  'save.closeWarning': 'Não foi possível salvar as últimas alterações. Se você fechar agora, elas serão perdidas.',
+  'save.closeAnyway': 'Fechar mesmo assim',
 
   // ----- Navegação -----
   'nav.main': 'Navegação principal',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'esta versão do aplicativo não consegue se conectar a outros computadores.',
   'sync.error.hub': 'não foi possível abrir a pasta compartilhada ({message}). A porta está ocupada?',
   'sync.error.other': 'erro: {message}',
+  'sync.error.oldPeer': 'o outro computador não provou que é o pareado. Atualize o Creabel nos dois dispositivos; se já estiverem atualizados, faça o pareamento de novo.',
   'sync.conflictRevision': 'Versão em conflito',
   'sync.conflictNote': 'Texto em conflito: {name}',
   'sync.conflictTag': 'conflito',
@@ -1971,6 +1974,7 @@ export default {
   'backup.neverAuto': 'Nenhum backup automático foi feito ainda.',
   'backup.autoError': 'O backup automático falhou ({date}): {error}',
   'backup.autoFailed': 'Não foi possível fazer o backup automático: {error}',
+  'backup.autoMissing': 'O backup automático de “{name}” foi salvo, mas estes arquivos não puderam ser lidos e não estão nele: {list}',
   'backup.perProject': 'Último backup automático de cada projeto',
   'backup.err.notFound': 'A pasta não existe ou não está conectada.',
   'backup.err.denied': 'Não há permissão para gravar aí.',
@@ -2073,7 +2077,7 @@ export default {
   'sync.changed': 'Isto foi alterado em outro dispositivo.',
   'sync.update': 'Atualizar',
   'sync.conflictCopy': 'Esta cena estava sendo escrita ao mesmo tempo em outro dispositivo. O que você escreveu aqui foi salvo como uma revisão à parte; compare as duas em “Revisões”.',
-  'sync.conflictKept': 'Este texto também foi alterado em outro dispositivo. Foi mantido o que você tinha na tela.',
+  'sync.conflictKept': 'Este texto também foi alterado em outro dispositivo. Foi mantido o que você tinha na tela. O outro está em Notas, com a etiqueta “conflito”.',
   'revisions.conflictName': 'Cópia deste dispositivo ({date})',
   'revisions.notice': 'Você está modificando “{name}” (última alteração: {date}).',
   'revisions.noticeFinished': 'Você está modificando “{name}”, de uma cena concluída.',

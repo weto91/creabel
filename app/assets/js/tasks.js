@@ -5,7 +5,7 @@
 import { h, clear } from './dom.js';
 import { t, tn } from './i18n.js';
 import { store } from './store.js';
-import { today, formatDate } from './text.js';
+import { today, formatDate, inertDiv } from './text.js';
 import { addBtn, formDialog, confirmDialog, menuButton, toast, errorText } from './ui.js';
 import { chapterLabel, displayName, entityHref, entityLabel } from './model.js';
 
@@ -165,8 +165,7 @@ export function tasksPanel(opts) {
 /** Quita del HTML las marcas de pendientes que ya no están abiertos (resueltos o borrados). */
 export function pruneTodoMarks(html, keep) {
   if (!html || html.indexOf('data-todo') === -1) return html;
-  const div = document.createElement('div');
-  div.innerHTML = html;
+  const div = inertDiv(html);
   let changed = false;
   for (const span of [...div.querySelectorAll('span[data-todo]')]) {
     if (!keep.has(span.getAttribute('data-todo'))) {

@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Zapisywanie…',
   'save.error': 'Błąd zapisu',
   'save.errorToast': 'Nie udało się zapisać ostatnich zmian.',
+  'save.closeWarning': 'Nie udało się zapisać ostatnich zmian. Jeśli teraz zamkniesz, zostaną utracone.',
+  'save.closeAnyway': 'Zamknij mimo to',
 
   // ----- Nawigacja -----
   'nav.main': 'Nawigacja główna',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'ta wersja aplikacji nie może łączyć się z innymi komputerami.',
   'sync.error.hub': 'nie udało się otworzyć udostępnionego folderu ({message}). Czy port jest zajęty?',
   'sync.error.other': 'błąd: {message}',
+  'sync.error.oldPeer': 'drugi komputer nie potwierdził, że jest tym sparowanym. Zaktualizuj Creabel na obu urządzeniach; jeśli są już aktualne, sparuj je ponownie.',
   'sync.conflictRevision': 'Wersja w konflikcie',
   'sync.conflictNote': 'Tekst w konflikcie: {name}',
   'sync.conflictTag': 'konflikt',
@@ -2193,6 +2196,7 @@ export default {
   'backup.neverAuto': 'Nie zrobiono jeszcze żadnej kopii automatycznej.',
   'backup.autoError': 'Kopia automatyczna nie powiodła się ({date}): {error}',
   'backup.autoFailed': 'Nie udało się zrobić kopii automatycznej: {error}',
+  'backup.autoMissing': 'Automatyczna kopia „{name}” została zapisana, ale tych plików nie udało się odczytać i nie ma ich w niej: {list}',
   'backup.perProject': 'Ostatnia kopia automatyczna każdego projektu',
   'backup.err.notFound': 'Folder nie istnieje lub nie jest podłączony.',
   'backup.err.denied': 'Brak uprawnień do zapisu w tym miejscu.',
@@ -2305,7 +2309,7 @@ export default {
   'sync.changed': 'To zostało zmienione na innym urządzeniu.',
   'sync.update': 'Odśwież',
   'sync.conflictCopy': 'Ta scena była jednocześnie edytowana na innym urządzeniu. To, co napisano tutaj, zostało zapisane jako osobna wersja; porównaj je w sekcji „Wersje”.',
-  'sync.conflictKept': 'Ten tekst został zmieniony także na innym urządzeniu. Zachowano tekst widoczny na tym ekranie.',
+  'sync.conflictKept': 'Ten tekst został zmieniony także na innym urządzeniu. Zachowano tekst widoczny na tym ekranie. Drugi znajduje się w sekcji „Notatki” z etykietą „konflikt”.',
   'revisions.conflictName': 'Kopia z tego urządzenia ({date})',
   'revisions.notice': 'Zmieniasz „{name}” (ostatnia zmiana: {date}).',
   'revisions.noticeFinished': 'Zmieniasz „{name}” w ukończonej scenie.',

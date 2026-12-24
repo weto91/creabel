@@ -119,6 +119,56 @@ export async function pushBlob(bridge, id, blob) {
   return error;
 }
 
+// ---------- Abrir e imprimir ----------
+
+// Lo que se abre con otro programa. Lo demás que hubiera entre los adjuntos (llegado de una copia o
+// de otro equipo) se ofrece solo para guardar.
+const OPENABLE = /\.(pdf|png|jpe?g|gif|webp)$/i;
+
+/**
+ * Abre un archivo del proyecto con el programa que el sistema tenga para él. Si no se puede (no hay
+ * ninguno, no es de los conocidos), se ofrece guardarlo. `blob` es una función que da su contenido.
+ */
+export async function openFile({ name, url, blob }) {
+  try {
+    if (isDesktopApp) {
+      // De http://asset.localhost/C%3A%5C… a la ruta del archivo.
+      const path = decodeURIComponent(new URL(url).pathname.slice(1));
+      if (OPENABLE.test(path)) { await tauri().opener.openPath(path); return; }
+    } else if (isAndroid && OPENABLE.test(name || '')) {
+      const bridge = window.CreabelAndroid;
+      const error = bridge.tempOpen(await tempFile(bridge, name, await blob()));
+      if (!error) return;
+      throw new Error(error);
+    }
+  } catch (err) {
+    console.warn('Creabel: no se ha podido abrir el archivo; se guarda', err);
+  }
+  await saveFile(await blob(), name || 'archivo');
+}
+
+/** Android: deja un archivo en la carpeta temporal de la aplicación. Devuelve su identificador. */
+async function tempFile(bridge, name, blob) {
+  const id = uid();
+  const error = bridge.tempStart(id, name) || await pushBlob(bridge, id, blob);
+  if (error) throw new Error(error);
+  return id;
+}
+
+/**
+ * Android: abre el diálogo de impresión del sistema (desde ahí se guarda como PDF) con un documento
+ * HTML. La vista web no tiene window.print(): lo imprime la parte nativa. Medidas de la página en mm.
+ */
+export async function printOnAndroid(html, title, { width = 0, height = 0 } = {}) {
+  const bridge = window.CreabelAndroid;
+  if (!bridge || typeof bridge.tempPrint !== 'function') throw new Error(t('error.unknown'));
+  const id = await tempFile(bridge, 'imprimir.html', html);
+  bridge.tempPrint(id, title, width, height);
+  const { state, detail } = await waitForAnswer(() => bridge.saveState(id));
+  bridge.saveAbort(id);
+  if (state === 'error') throw new Error(detail || t('error.unknown'));
+}
+
 async function saveWithPicker(blob, filename) {
   const bridge = window.CreabelAndroid;
   const fail = (error) => new Error(t('files.saveFailed', { name: filename, error: error || '' }));

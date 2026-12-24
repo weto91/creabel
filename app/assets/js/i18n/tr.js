@@ -54,6 +54,8 @@ export default {
   'save.saving': 'Kaydediliyor…',
   'save.error': 'Kaydetme hatası',
   'save.errorToast': 'Son değişiklikler kaydedilemedi.',
+  'save.closeWarning': 'Son değişiklikler kaydedilemedi. Şimdi kapatırsanız kaybolacaklar.',
+  'save.closeAnyway': 'Yine de kapat',
 
   // ----- Gezinme -----
   'nav.main': 'Ana gezinme',
@@ -148,6 +150,7 @@ export default {
   'sync.error.unavailable': 'uygulamanın bu sürümü başka bilgisayarlara bağlanamaz.',
   'sync.error.hub': 'paylaşılan klasör açılamadı ({message}). Bağlantı noktası başka bir programın kullanımında olabilir mi?',
   'sync.error.other': 'hata: {message}',
+  'sync.error.oldPeer': 'diğer bilgisayar eşleştirilen bilgisayar olduğunu kanıtlayamadı. Creabel’i iki cihazda da güncelleyin; zaten günceller ise yeniden eşleştirin.',
   'sync.conflictRevision': 'Çakışan sürüm',
   'sync.conflictNote': 'Çakışan metin: {name}',
   'sync.conflictTag': 'çakışma',
@@ -1971,6 +1974,7 @@ export default {
   'backup.neverAuto': 'Henüz otomatik yedek alınmadı.',
   'backup.autoError': 'Otomatik yedek başarısız oldu ({date}): {error}',
   'backup.autoFailed': 'Otomatik yedek alınamadı: {error}',
+  'backup.autoMissing': '“{name}” için otomatik yedek kaydedildi, ama şu dosyalar okunamadı ve yedekte yok: {list}',
   'backup.perProject': 'Her projenin son otomatik yedeği',
   'backup.err.notFound': 'Klasör yok ya da bağlı değil.',
   'backup.err.denied': 'Oraya yazma izni yok.',
@@ -2073,7 +2077,7 @@ export default {
   'sync.changed': 'Bu, başka bir cihazda değiştirildi.',
   'sync.update': 'Güncelle',
   'sync.conflictCopy': 'Bu sahne aynı anda başka bir cihazda da yazılıyordu. Burada yazdıklarınız ayrı bir revizyon olarak kaydedildi; “Revizyonlar” bölümünden karşılaştırın.',
-  'sync.conflictKept': 'Bu metin başka bir cihazda da değiştirildi. Önünüzde olan korundu.',
+  'sync.conflictKept': 'Bu metin başka bir cihazda da değiştirildi. Önünüzde olan korundu. Diğeri “Notlar” bölümünde, “çakışma” etiketiyle duruyor.',
   'revisions.conflictName': 'Bu cihazın kopyası ({date})',
   'revisions.notice': '“{name}” revizyonunu değiştiriyorsunuz (son değişiklik: {date}).',
   'revisions.noticeFinished': 'Bitmiş bir sahnenin “{name}” revizyonunu değiştiriyorsunuz.',
