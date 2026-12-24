@@ -14,11 +14,10 @@
 // selector del sistema, que conserva el permiso (MainActivity.kt).
 // Para añadir otra clase de servidor basta con otro destino como estos.
 import { t } from './i18n.js';
-import { uid } from './text.js';
 import { tauri, invoke, isApp, isAndroid, isDesktopApp } from './platform.js';
-import { webdavTransport } from './local/transports.js';
-import { explainNetwork } from './local/syncer.js';
-import { pushBlob, waitForAnswer } from './savefile.js';
+import { networkErrorText } from './local/network.js';
+import { openServer } from './webdavserver.js';
+import * as android from './android.js';
 
 const CHUNK = 4 * 1024 * 1024;
 const isCopy = (name) => /\.creabel\.zip$/.test(name);
@@ -34,10 +33,7 @@ export function destErrorText(err) {
   if (code === 'dest_not_found') return t('backup.err.notFound');
   if (code === 'dest_denied') return t('backup.err.denied');
   if (code === 'dest_full') return t('backup.err.full');
-  if (code === 'sync_auth') return t('sync.error.auth');
-  if (code === 'sync_local_network') return t('sync.error.localNetwork');
-  if (code === 'sync_network') return t('sync.error.network');
-  return (err && err.message) || t('error.unknown');
+  return networkErrorText(err) || (err && err.message) || t('error.unknown');
 }
 
 /** Nombre libre: si ya hay una copia que se llama así, «nombre (2).creabel.zip». */
@@ -91,57 +87,38 @@ function desktopFolder({ path }) {
 
 // ---------- Una carpeta de Android ----------
 
-const bridge = () => {
-  const b = typeof window !== 'undefined' ? window.CreabelAndroid : null;
-  if (!b || typeof b.treePick !== 'function') throw failure('dest_other', 'CreabelAndroid');
-  return b;
-};
-
 function androidError(message) {
   if (/ENOSPC|No space/i.test(message)) return failure('dest_full', message);
   if (/Permission|denied|SecurityException/i.test(message)) return failure('dest_denied', message);
   if (/not found|FileNotFound|ENOENT|Missing file/i.test(message)) return failure('dest_not_found', message);
   return failure('dest_other', message);
 }
-const orFail = (message) => { if (message) throw androidError(message); };
+/** Lo mismo que `fn`, con los errores de Android explicados. */
+const explained = (fn) => async (...args) => {
+  try { return await fn(...args); } catch (err) { throw androidError(err.message); }
+};
 
-function androidFolder({ path, name: label }) {
+function androidFolder({ path, name }) {
+  const folder = android.folder(path);
   return {
-    label: label || path,
-    check: async () => orFail(bridge().treeCheck(path)),
-    async list() {
-      const [state, ...lines] = bridge().treeList(path).split('\n');
-      if (state !== 'ok') throw androidError(lines.join('\n'));
-      return lines.filter(isCopy);
-    },
-    async write(name, blob) {
-      const b = bridge();
-      const id = uid();
-      orFail(b.treeStart(id, path, name));
-      orFail(await pushBlob(b, id, blob));
-    },
-    remove: async (name) => orFail(bridge().treeRemove(path, name)),
+    label: name || path,
+    check: explained(folder.check),
+    list: explained(async () => (await folder.list()).filter(isCopy)),
+    write: explained(folder.write),
+    remove: explained(folder.remove),
   };
 }
 
 // ---------- Un servidor WebDAV ----------
 
-function webdavDest(cfg) {
-  const make = () => webdavTransport({ ...cfg, fetchImpl: (tauri() && tauri().http && tauri().http.fetch) || null });
-  const explain = async (fn) => {
-    try { return await fn(make()); } catch (err) { throw explainNetwork(err); }
-  };
+function webdavDest(cfg, ask) {
+  const server = () => openServer(cfg, { ask });
   return {
     label: [cfg.url.replace(/\/+$/, ''), cfg.root].filter(Boolean).join('/'),
-    check: () => explain(async (w) => {
-      const probe = `.creabel-prueba-${Date.now()}.txt`;
-      await w.put(probe, new TextEncoder().encode('creabel'));
-      const back = await w.get(probe);
-      await w.del(probe);
-      if (!back || new TextDecoder().decode(back) !== 'creabel') throw failure('dest_other', t('sync.error.other', { message: 'GET' }));
-    }),
-    list: () => explain(async (w) => (await w.list('')).filter((f) => !f.dir && isCopy(f.name)).map((f) => f.name)),
-    write: (name, blob) => explain(async (w) => {
+    check: () => server().check(''),
+    list: async () => (await server().list('')).filter((f) => !f.dir && isCopy(f.name)).map((f) => f.name),
+    async write(name, blob) {
+      const w = server();
       const bytes = new Uint8Array(await blob.arrayBuffer());
       try {
         await w.put(name, bytes);
@@ -150,14 +127,14 @@ function webdavDest(cfg) {
         try { await w.del(name); } catch (e) { /* tampoco responde */ }
         throw err;
       }
-    }),
-    remove: (name) => explain((w) => w.del(name)),
+    },
+    remove: (name) => server().del(name),
   };
 }
 
-/** Abre un destino a partir de sus datos. */
-export function openDest(cfg) {
-  if (cfg.kind === 'webdav') return webdavDest(cfg);
+/** Abre un destino a partir de sus datos. `ask`: hay alguien delante a quien pedir permisos (no en las automáticas). */
+export function openDest(cfg, { ask = false } = {}) {
+  if (cfg.kind === 'webdav') return webdavDest(cfg, ask);
   return isAndroid ? androidFolder(cfg) : desktopFolder(cfg);
 }
 
@@ -168,18 +145,12 @@ export async function pickFolder() {
     const path = await invoke('plugin:dialog|open', { options });
     return path ? { kind: 'folder', path: String(path), name: '' } : null;
   }
-  const b = bridge();
-  const id = uid();
-  b.treePick(id);
-  const { state, detail } = await waitForAnswer(() => b.treeState(id));
-  if (state === 'cancelled') return null;
-  if (state !== 'ready') throw androidError(detail);
-  const [path, ...name] = detail.split('\n');
-  return { kind: 'folder', path, name: name.join('\n') };
+  const folder = await explained(android.pickFolder)();
+  return folder && { kind: 'folder', ...folder };
 }
 
 /** Deja de usar un destino (en Android, devuelve el permiso para esa carpeta). */
 export function releaseDest(cfg) {
   if (!cfg || cfg.kind !== 'folder' || !isAndroid) return;
-  try { bridge().treeRelease(cfg.path); } catch (err) { /* ya no lo tenía */ }
+  try { android.folder(cfg.path).release(); } catch (err) { /* ya no lo tenía */ }
 }

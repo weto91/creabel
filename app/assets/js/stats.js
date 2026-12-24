@@ -4,7 +4,7 @@
 // a partir de lo que ya está guardado.
 import { store } from './store.js';
 import { htmlToText, countWords, today, dayOffset, parseLocal } from './text.js';
-import { splitAliases } from './mentions.js';
+import { splitAliases, DETECT_TYPES } from './mentions.js';
 import { styleSheet, isAdverb, fold } from './style.js';
 import { allSessions } from './sessions.js';
 import { chaptersOrdered, chapterNumbers, chapterLabel, scenesOf, displayName, sceneHas, povLabel } from './model.js';
@@ -129,7 +129,7 @@ const QUOTE = /«([^»]*)»|“([^”]*)”|"([^"]*)"|„([^“”]*)[“”]|»
 /** Palabras que forman los nombres de personajes, lugares, objetos y grupos: no cuentan como repeticiones. */
 function nameTokens() {
   const out = new Set();
-  for (const type of ['character', 'location', 'object', 'group']) {
+  for (const type of DETECT_TYPES) {
     for (const e of store.list(type)) {
       for (const text of [e.name || '', ...splitAliases(e.data.aliases)]) {
         for (const token of text.toLowerCase().match(/\p{L}+/gu) || []) out.add(token);

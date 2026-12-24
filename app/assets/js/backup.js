@@ -17,11 +17,11 @@
 import { api } from './api.js';
 import { store } from './store.js';
 import { t, tn } from './i18n.js';
-import { uid, dataUrlToBlob, slugify, today, formatTimestamp, sanitizeHtml } from './text.js';
+import { uid, dataUrlToBlob, slugify, today, stampOf, formatTimestamp, sanitizeHtml } from './text.js';
 import { saveFile } from './savefile.js';
-import { isApp, isAndroid } from './platform.js';
 import { toast, errorText } from './ui.js';
-import { getPrefs, savePrefs } from './prefs.js';
+import { noteCopy } from './backuphistory.js';
+import { ENTITY_TYPES } from './model.js';
 import { zipCompressed } from './export/zip.js';
 import { openZip } from './import/unzip.js';
 import { md5 } from './md5.js';
@@ -31,9 +31,7 @@ const VERSION = 2;
 const ENTITY_FIELDS = ['id', 'type', 'parent_id', 'position', 'name', 'status', 'data', 'body', 'words', 'chars', 'created_at', 'updated_at'];
 const EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'application/pdf': 'pdf' };
 // Tipos que cuentan como «fichas» en el resumen de una copia.
-const SHEET_TYPES = new Set(['character', 'location', 'object', 'group', 'custom', 'note', 'term', 'strand', 'event', 'secret', 'mindmap', 'plan', 'reference', 'task']);
-// Fecha en UTC con la forma que usa el servidor («2026-11-21 10:30:00»); '' si no es una fecha.
-const stampOf = (date) => (Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 19).replace('T', ' '));
+const SHEET_TYPES = new Set([...Object.keys(ENTITY_TYPES), 'event', 'secret', 'task']);
 
 /**
  * Todo el proyecto, listo para guardar: { format, version, exported_at, project, entities,
@@ -214,56 +212,9 @@ export async function buildBackupZip(pid, { open = true } = {}) {
 export async function downloadBackup(pid) {
   const out = await buildBackupZip(pid);
   if (!(await saveFile(out.blob, out.filename))) return null;
-  await markBackup(pid);
+  await noteCopy(pid);
   if (out.missing.length) toast(t('backup.missingToast', { list: out.missing.join(', ') }), 'error', 10000);
   return out;
-}
-
-// ---------- Recordatorio de copias ----------
-// La fecha de la última copia de cada proyecto se guarda en las preferencias (como texto JSON).
-// En Android va en otra clave: hasta la 0.1.1 apuntaba como hechas copias que no se guardaban.
-
-const DATES = isApp && isAndroid ? 'savedBackups' : 'lastBackups';
-export const stamp = () => stampOf(new Date());
-
-export function backupDates() {
-  try {
-    const map = JSON.parse(getPrefs()[DATES] || '{}');
-    return map && typeof map === 'object' ? map : {};
-  } catch (e) {
-    return {};
-  }
-}
-
-/** Apunta que se ha hecho una copia de un proyecto (`at`: cuándo, si no es ahora mismo). */
-export async function markBackup(pid, at = stamp()) {
-  try {
-    await savePrefs({ [DATES]: JSON.stringify({ ...backupDates(), [pid]: at }) });
-  } catch (e) {
-    // La copia ya se ha guardado; si no se puede anotar la fecha, solo se repetirá el aviso.
-  }
-}
-
-/**
- * Proyectos que llevan demasiados días sin copia de seguridad y han cambiado desde la última:
- * [{ project, days, never }]. `projects` es la lista que devuelve el servidor (fechas en UTC).
- */
-export function backupsDue(projects) {
-  const prefs = getPrefs();
-  if (prefs.backupReminder === false) return [];
-  const limit = Math.max(1, Math.min(60, Number(prefs.backupReminderDays) || 5));
-  const dates = backupDates();
-  const now = Date.now();
-  const due = [];
-  for (const p of projects) {
-    const last = dates[p.id] || '';
-    // Sin contenido no hay nada que perder; sin cambios desde la última copia, tampoco.
-    if (!(p.words || p.chapters) || (last && p.updated_at <= last)) continue;
-    const from = Date.parse((last || p.created_at).replace(' ', 'T') + 'Z');
-    const days = Math.floor((now - from) / 86400000);
-    if (Number.isFinite(days) && days >= limit) due.push({ project: p, days, never: !last });
-  }
-  return due;
 }
 
 // ---------- Leer una copia ----------

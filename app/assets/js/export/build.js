@@ -3,22 +3,17 @@
 import { store } from '../store.js';
 import { api } from '../api.js';
 import { t, tn } from '../i18n.js';
-import { htmlToText, formatDateTime, textToHtml } from '../text.js';
+import { htmlToText, formatDateTime } from '../text.js';
 import {
   ARCH_KEYS, archItem, CHARACTER_SECTIONS, chaptersOrdered, chapterNumbers, chapterKind, chapterLabel,
   scenesOf, displayName, locationLabel, entityLabel, questionsFor, timelineItems, visibleTraits, eventsOf, eventTime,
 } from '../model.js';
+import { linksIn } from '../links.js';
 import { sceneTagSummary } from '../components.js';
 import { createGlossary } from '../glossary.js';
+import { matterHtml } from '../matter.js';
 
 const hasText = (html) => !!htmlToText(html || '');
-
-/** Texto de una página preliminar como HTML (las primeras versiones lo guardaban como texto plano). */
-export function matterHtml(value) {
-  const v = String(value || '').trim();
-  if (!v) return '';
-  return /<\/?[a-z][^>]*>/i.test(v) ? v : textToHtml(v);
-}
 
 /**
  * Prepara una imagen para incrustarla en un libro: la reduce si es muy grande y la pasa a
@@ -204,7 +199,7 @@ export async function buildDossier(sections) {
     chapter(t('group.plural'));
     for (const g of store.list('group')) {
       blocks.push({ t: 'h2', text: displayName(g) });
-      const members = (g.data.members || []).map((id) => store.get(id)).filter(Boolean).map(displayName);
+      const members = linksIn(g, 'members').map((id) => displayName(store.get(id)));
       if (members.length) blocks.push({ t: 'p', text: `${t('group.members')}: ${members.join(', ')}` });
       if (hasText(g.body)) blocks.push({ t: 'html', html: g.body });
     }

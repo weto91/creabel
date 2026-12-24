@@ -12,6 +12,7 @@ import { btn, pageHeader, confirmDialog, formDialog, pickDialog, promptDialog, m
 import { entityHref, displayName, ENTITY_TYPES } from '../model.js';
 import { exportRelationsDialog } from '../export/relations.js';
 import { autoLayout } from '../maplayout.js';
+import { mapGraph } from '../mapgraph.js';
 
 const FREE_W = 2400;
 const FREE_H = 1600;
@@ -47,14 +48,7 @@ export async function mapPage({ el, pid, params }) {
   const map = store.get(params.id);
   if (!map || map.type !== 'mindmap') return notFound(el, pid);
 
-  // Los nodos cuyo elemento no está (en la papelera, quizá) y sus flechas no se dibujan, pero se
-  // conservan aparte y se guardan con los demás: si el elemento se restaura, vuelven al mapa.
-  const all = JSON.parse(JSON.stringify({ nodes: map.data.nodes || [], edges: map.data.edges || [] }));
-  let nodes = all.nodes.filter((n) => !n.ref || store.get(n.ref));
-  let edges = all.edges.filter((e) => nodes.some((n) => n.id === e.from) && nodes.some((n) => n.id === e.to));
-  const hiddenNodes = all.nodes.filter((n) => !nodes.includes(n));
-  const hiddenEdges = all.edges.filter((e) => !edges.includes(e));
-  let layout = map.data.layout === 'auto' ? 'auto' : 'free';
+  const graph = mapGraph(map);
   let selected = null; // { kind: 'node' | 'edge', id }
   let connecting = false;
   let connectFrom = null;
@@ -66,13 +60,6 @@ export async function mapPage({ el, pid, params }) {
   let zoom = readZoom(map.id);
   let full = false; // mapa a pantalla completa, ocultando el resto de la aplicación
 
-  const save = () => {
-    const kept = [...nodes, ...hiddenNodes];
-    const ids = new Set(kept.map((n) => n.id));
-    // De las flechas ocultas se van las que salían de un nodo que se ha quitado del mapa.
-    const arrows = [...edges, ...hiddenEdges.filter((e) => ids.has(e.from) && ids.has(e.to))];
-    return store.patchData(map.id, { nodes: kept, edges: arrows, layout }, 700);
-  };
   // Un elemento del proyecto se dibuja como una ficha: imagen (o icono del tipo), nombre y una
   // línea de detalle. Un texto libre es un recuadro sencillo.
   const cut = (s, max) => (s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s);
@@ -85,17 +72,17 @@ export async function mapPage({ el, pid, params }) {
     const text = Math.max(cut(nodeLabel(n), NAME_MAX).length * 7.8, cut(nodeSub(n), SUB_MAX).length * 6.4);
     return { w: Math.round(Math.max(150, Math.min(310, 58 + text + 16))), h: CARD_H };
   };
-  const byId = (id) => nodes.find((n) => n.id === id);
-  const edgesOf = (id) => edges.filter((e) => e.from === id || e.to === id);
+  const byId = (id) => graph.nodes.find((n) => n.id === id);
+  const edgesOf = (id) => graph.edges.filter((e) => e.from === id || e.to === id);
 
   /** Colocación optimizada; solo se recalcula cuando cambian los elementos o las flechas. */
   const auto = () => {
-    const key = nodes.map((n) => n.id).join(',') + '|' + edges.map((e) => e.from + '>' + e.to).join(',');
-    if (!autoCache || autoCache.key !== key) autoCache = { key, ...autoLayout(nodes, edges) };
+    const key = graph.nodes.map((n) => n.id).join(',') + '|' + graph.edges.map((e) => e.from + '>' + e.to).join(',');
+    if (!autoCache || autoCache.key !== key) autoCache = { key, ...autoLayout(graph.nodes, graph.edges) };
     return autoCache;
   };
   /** Posición de un nodo según la colocación activa. */
-  const at = (n) => (layout === 'auto' ? auto().pos.get(n.id) || n : n);
+  const at = (n) => (graph.layout === 'auto' ? auto().pos.get(n.id) || n : n);
 
   const canvas = svg('svg', { class: 'map-svg' });
   const wrap = h('div.map-wrap', { tabindex: '0', 'aria-label': t('mindmap.canvas') }, canvas);
@@ -111,7 +98,7 @@ export async function mapPage({ el, pid, params }) {
 
   const matches = () => {
     const q = strip(query.trim());
-    return q ? nodes.filter((n) => strip(`${nodeLabel(n)} ${nodeSub(n)}`).includes(q)) : [];
+    return q ? graph.nodes.filter((n) => strip(`${nodeLabel(n)} ${nodeSub(n)}`).includes(q)) : [];
   };
 
   // Las coordenadas de los nodos son las del lienzo sin escalar; en pantalla se multiplican por el zoom.
@@ -120,13 +107,13 @@ export async function mapPage({ el, pid, params }) {
     wrap.scrollTo({ left: p.x * zoom - wrap.clientWidth / 2, top: p.y * zoom - wrap.clientHeight / 2, behavior: 'smooth' });
   };
   const centerAll = () => {
-    if (!nodes.length) {
+    if (!graph.nodes.length) {
       wrap.scrollLeft = (W * zoom) / 2 - wrap.clientWidth / 2;
       wrap.scrollTop = (H * zoom) / 2 - wrap.clientHeight / 2;
       return;
     }
-    const cx = nodes.reduce((s, n) => s + at(n).x, 0) / nodes.length;
-    const cy = nodes.reduce((s, n) => s + at(n).y, 0) / nodes.length;
+    const cx = graph.nodes.reduce((s, n) => s + at(n).x, 0) / graph.nodes.length;
+    const cy = graph.nodes.reduce((s, n) => s + at(n).y, 0) / graph.nodes.length;
     wrap.scrollLeft = cx * zoom - wrap.clientWidth / 2;
     wrap.scrollTop = cy * zoom - wrap.clientHeight / 2;
   };
@@ -146,9 +133,9 @@ export async function mapPage({ el, pid, params }) {
 
   /** Ajusta el zoom para que quepan todos los elementos y los centra. */
   const fit = () => {
-    if (!nodes.length) { setZoom(1); centerAll(); return; }
+    if (!graph.nodes.length) { setZoom(1); centerAll(); return; }
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-    for (const n of nodes) {
+    for (const n of graph.nodes) {
       const p = at(n);
       const box = nodeBox(n);
       x1 = Math.min(x1, p.x - box.w / 2); x2 = Math.max(x2, p.x + box.w / 2);
@@ -210,16 +197,15 @@ export async function mapPage({ el, pid, params }) {
   };
 
   const removeEdge = (id) => {
-    edges = edges.filter((e) => e.id !== id);
+    graph.removeEdge(id);
     if (selected && selected.kind === 'edge' && selected.id === id) selected = null;
-    save();
+    graph.save();
     draw();
   };
   const removeNode = (id) => {
-    nodes = nodes.filter((n) => n.id !== id);
-    edges = edges.filter((e) => e.from !== id && e.to !== id);
+    graph.removeNode(id);
     selected = null;
-    save();
+    graph.save();
     draw();
   };
   const removeSelected = () => {
@@ -242,8 +228,8 @@ export async function mapPage({ el, pid, params }) {
     connectFrom = null;
     connecting = false;
     if (await editEdge(edge)) {
-      edges.push(edge);
-      save();
+      graph.edges.push(edge);
+      graph.save();
     }
     draw();
   };
@@ -271,7 +257,7 @@ export async function mapPage({ el, pid, params }) {
     e.preventDefault();
     wrap.focus({ preventScroll: true });
     // En la colocación optimizada los elementos no se mueven a mano: un clic solo selecciona.
-    const movable = layout === 'free' && !connecting;
+    const movable = graph.layout === 'free' && !connecting;
     const rect = canvas.getBoundingClientRect();
     const offX = (e.clientX - rect.left) / zoom - n.x;
     const offY = (e.clientY - rect.top) / zoom - n.y;
@@ -295,7 +281,7 @@ export async function mapPage({ el, pid, params }) {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       cancelAnimationFrame(frame);
-      if (moved) { draw(); save(); }
+      if (moved) { graph.save(); draw(); }
       else onNodeClick(n);
     };
     window.addEventListener('pointermove', move);
@@ -334,7 +320,7 @@ export async function mapPage({ el, pid, params }) {
   const drawPanel = () => {
     clear(panel);
     const node = selected && selected.kind === 'node' ? byId(selected.id) : null;
-    const edge = selected && selected.kind === 'edge' ? edges.find((e) => e.id === selected.id) : null;
+    const edge = selected && selected.kind === 'edge' ? graph.edges.find((e) => e.id === selected.id) : null;
 
     if (node) {
       const entity = node.ref ? store.get(node.ref) : null;
@@ -350,14 +336,14 @@ export async function mapPage({ el, pid, params }) {
             h('button.rel-main', { type: 'button', title: t('mindmap.goTo'), onclick: () => { selected = { kind: 'node', id: other.id }; draw(); centerOn(other); } },
               h('span.rel-arrow', { style: { color: e.color || DEFAULT_COLOR } }, arrow),
               h('span.rel-text', h('span.rel-label', e.label || t('mindmap.noLabel')), h('strong', nodeLabel(other)))),
-            btn('', { icon: 'edit', small: true, kind: 'ghost', title: t('common.edit'), onClick: async () => { if (await editEdge(e)) { save(); draw(); } } }),
+            btn('', { icon: 'edit', small: true, kind: 'ghost', title: t('common.edit'), onClick: async () => { if (await editEdge(e)) { graph.save(); draw(); } } }),
             btn('', { icon: 'trash', small: true, kind: 'ghost', title: t('common.delete'), onClick: () => removeEdge(e.id) }));
         })));
       }
       panel.append(h('div.btn-row',
         entity ? btn(t('mindmap.openSheet'), { icon: 'link', small: true, href: entityHref(entity) }) : btn(t('common.edit'), { icon: 'edit', small: true, onClick: async () => {
           const label = await promptDialog({ title: t('mindmap.text'), label: t('mindmap.text'), value: node.label });
-          if (label) { node.label = label; save(); draw(); }
+          if (label) { node.label = label; graph.save(); draw(); }
         } }),
         btn(t('mindmap.removeFromMap'), { icon: 'trash', small: true, kind: 'ghost', onClick: () => removeNode(node.id) })));
       return;
@@ -371,7 +357,7 @@ export async function mapPage({ el, pid, params }) {
         h('p.rel-summary', h('strong', nodeLabel(a)), ` ${edge.both ? '↔' : '→'} `, h('strong', nodeLabel(b))),
         h('p.muted', edge.label || t('mindmap.noLabel')),
         h('div.btn-row',
-          btn(t('common.edit'), { icon: 'edit', small: true, onClick: async () => { if (await editEdge(edge)) { save(); draw(); } } }),
+          btn(t('common.edit'), { icon: 'edit', small: true, onClick: async () => { if (await editEdge(edge)) { graph.save(); draw(); } } }),
           btn(t('common.delete'), { icon: 'trash', small: true, kind: 'ghost', onClick: () => removeEdge(edge.id) })));
       return;
     }
@@ -391,12 +377,12 @@ export async function mapPage({ el, pid, params }) {
   // ---------- Lienzo ----------
 
   const draw = () => {
-    if (layout === 'auto') {
+    if (graph.layout === 'auto') {
       W = auto().width;
       H = auto().height;
     } else {
-      W = Math.max(FREE_W, ...nodes.map((n) => n.x + 400));
-      H = Math.max(FREE_H, ...nodes.map((n) => n.y + 300));
+      W = Math.max(FREE_W, ...graph.nodes.map((n) => n.x + 400));
+      H = Math.max(FREE_H, ...graph.nodes.map((n) => n.y + 300));
     }
     // Con el zoom alejado el lienzo se amplía para cubrir siempre toda la zona visible.
     W = Math.max(W, Math.ceil(wrap.clientWidth / zoom));
@@ -415,7 +401,7 @@ export async function mapPage({ el, pid, params }) {
       focus = new Set([selected.id]);
       for (const e of edgesOf(selected.id)) { focus.add(e.from); focus.add(e.to); }
     } else if (selected && selected.kind === 'edge') {
-      const e = edges.find((x) => x.id === selected.id);
+      const e = graph.edges.find((x) => x.id === selected.id);
       if (e) { hot = new Set([e.id]); focus = new Set([e.from, e.to]); }
     }
     const found = query.trim() ? new Set(matches().map((n) => n.id)) : null;
@@ -432,7 +418,7 @@ export async function mapPage({ el, pid, params }) {
       const ux = (p2.x - p1.x) / len;
       const uy = (p2.y - p1.y) / len;
       // Si existe la flecha inversa se separan para que no se solapen.
-      if (edges.some((o) => o.from === e.to && o.to === e.from)) {
+      if (graph.edges.some((o) => o.from === e.to && o.to === e.from)) {
         p1 = { x: p1.x - uy * 9, y: p1.y + ux * 9 };
         p2 = { x: p2.x - uy * 9, y: p2.y + ux * 9 };
       }
@@ -448,7 +434,7 @@ export async function mapPage({ el, pid, params }) {
       const g = svg('g', {
         class: 'map-edge' + (isSel ? ' selected' : '') + (dim ? ' dim' : ''),
         onpointerdown: (ev) => { ev.stopPropagation(); select({ kind: 'edge', id: e.id }); },
-        ondblclick: async () => { if (await editEdge(e)) { save(); draw(); } },
+        ondblclick: async () => { if (await editEdge(e)) { graph.save(); draw(); } },
       },
         svg('line', { class: 'map-edge-hit', x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }),
         svg('line', { x1: start.x, y1: start.y, x2: end.x, y2: end.y, stroke: color, 'stroke-width': isSel || (hot && hot.has(e.id)) ? 3 : 2 }),
@@ -466,18 +452,18 @@ export async function mapPage({ el, pid, params }) {
     };
     edgeEls.clear();
     nodeEls.clear();
-    for (const e of edges) {
+    for (const e of graph.edges) {
       const g = edgeGroup(e);
       if (g) { edgeEls.set(e.id, g); canvas.append(g); }
     }
 
-    for (const n of nodes) {
+    for (const n of graph.nodes) {
       const box = nodeBox(n);
       const p = at(n);
       const isSel = (selected && selected.kind === 'node' && selected.id === n.id) || connectFrom === n.id;
       const dim = focus ? !focus.has(n.id) : found ? !found.has(n.id) : false;
       const g = svg('g', {
-        class: `map-node t-${nodeType(n)}` + (isSel ? ' selected' : '') + (dim ? ' dim' : '') + (found && found.has(n.id) ? ' found' : '') + (layout === 'auto' ? ' fixed' : ''),
+        class: `map-node t-${nodeType(n)}` + (isSel ? ' selected' : '') + (dim ? ' dim' : '') + (found && found.has(n.id) ? ' found' : '') + (graph.layout === 'auto' ? ' fixed' : ''),
         transform: `translate(${p.x - box.w / 2}, ${p.y - box.h / 2})`,
         onpointerdown: (ev) => { ev.stopPropagation(); startDrag(ev, n); },
       }, svg('rect', { class: 'map-node-box', width: box.w, height: box.h, rx: 5 }));
@@ -504,9 +490,9 @@ export async function mapPage({ el, pid, params }) {
     // explicación general de cada colocación queda plegada tras el botón «?».
     hint.textContent = connecting
       ? t(connectFrom ? 'mindmap.pickTarget' : 'mindmap.pickSource')
-      : !nodes.length ? t('mindmap.hintEmpty') : '';
+      : !graph.nodes.length ? t('mindmap.hintEmpty') : '';
     hint.hidden = !hint.textContent;
-    help.setText(t(layout === 'auto' ? 'mindmap.hintAuto' : 'mindmap.hintIdle'));
+    help.setText(t(graph.layout === 'auto' ? 'mindmap.hintAuto' : 'mindmap.hintIdle'));
     const found2 = matches();
     searchCount.textContent = query.trim() ? tn('mindmap.matches', found2.length) : '';
     drawToolbar();
@@ -517,8 +503,8 @@ export async function mapPage({ el, pid, params }) {
   const freeSpot = (i) => {
     const cx = (wrap.scrollLeft + wrap.clientWidth / 2) / zoom;
     const cy = (wrap.scrollTop + wrap.clientHeight / 2) / zoom;
-    const angle = (nodes.length + i) * 0.9;
-    const radius = 60 + (nodes.length + i) * 22;
+    const angle = (graph.nodes.length + i) * 0.9;
+    const radius = 60 + (graph.nodes.length + i) * 22;
     return {
       x: Math.round(Math.max(100, cx + Math.cos(angle) * radius)),
       y: Math.round(Math.max(60, cy + Math.sin(angle) * radius * 0.6)),
@@ -526,7 +512,7 @@ export async function mapPage({ el, pid, params }) {
   };
 
   const addElements = async () => {
-    const used = new Set(nodes.filter((n) => n.ref).map((n) => n.ref));
+    const used = new Set(graph.nodes.filter((n) => n.ref).map((n) => n.ref));
     const items = [];
     for (const type of REF_TYPES) {
       for (const e of store.list(type)) {
@@ -535,23 +521,23 @@ export async function mapPage({ el, pid, params }) {
     }
     const picked = await pickDialog({ title: t('mindmap.addElements'), items, emptyText: t('mindmap.noElements') });
     if (!picked || !picked.length) return;
-    picked.forEach((id, i) => nodes.push({ id: uid(), ref: id, ...freeSpot(i) }));
-    save();
+    picked.forEach((id, i) => graph.nodes.push({ id: uid(), ref: id, ...freeSpot(i) }));
+    graph.save();
     draw();
   };
 
   const addText = async () => {
     const label = await promptDialog({ title: t('mindmap.addText'), label: t('mindmap.text'), submitLabel: t('common.create') });
     if (!label) return;
-    nodes.push({ id: uid(), ref: null, label, ...freeSpot(0) });
-    save();
+    graph.nodes.push({ id: uid(), ref: null, label, ...freeSpot(0) });
+    graph.save();
     draw();
   };
 
   const setLayout = (next) => {
-    if (layout === next) return;
-    layout = next;
-    save();
+    if (graph.layout === next) return;
+    graph.layout = next;
+    graph.save();
     draw();
     centerAll();
   };
@@ -560,12 +546,12 @@ export async function mapPage({ el, pid, params }) {
   const applyAuto = async () => {
     if (!(await confirmDialog(t('mindmap.confirmApply'), { confirmLabel: t('mindmap.applyLayout') }))) return;
     const pos = auto().pos;
-    for (const n of nodes) {
+    for (const n of graph.nodes) {
       const p = pos.get(n.id);
       if (p) { n.x = p.x; n.y = p.y; }
     }
-    layout = 'free';
-    save();
+    graph.layout = 'free';
+    graph.save();
     draw();
     centerAll();
   };
@@ -573,7 +559,7 @@ export async function mapPage({ el, pid, params }) {
   const drawToolbar = () => {
     clear(toolbar);
     const mode = (key, label) => h('button', {
-      type: 'button', class: 'seg-opt' + (layout === key ? ' active' : ''), 'aria-pressed': String(layout === key), onclick: () => setLayout(key),
+      type: 'button', class: 'seg-opt' + (graph.layout === key ? ' active' : ''), 'aria-pressed': String(graph.layout === key), onclick: () => setLayout(key),
     }, label);
     // Element.append convierte null en el texto «null»: se filtra antes.
     toolbar.append(...[
@@ -585,7 +571,7 @@ export async function mapPage({ el, pid, params }) {
       }),
       h('span.seg', { role: 'group', 'aria-label': t('mindmap.layout') },
         h('span.seg-label', t('mindmap.layout')), mode('free', t('mindmap.layoutFree')), mode('auto', t('mindmap.layoutAuto'))),
-      layout === 'auto' && nodes.length ? btn(t('mindmap.applyLayout'), { icon: 'check', small: true, onClick: applyAuto }) : null,
+      graph.layout === 'auto' && graph.nodes.length ? btn(t('mindmap.applyLayout'), { icon: 'check', small: true, onClick: applyAuto }) : null,
     ].filter(Boolean));
 
     clear(tools);
@@ -631,14 +617,14 @@ export async function mapPage({ el, pid, params }) {
     // Con una ficha seleccionada (por ejemplo desde el buscador), las flechas del teclado la
     // mueven: 10 píxeles, o 50 con Mayús. Sin selección desplazan el mapa, como siempre.
     const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-    if (arrows[e.key] && selected && selected.kind === 'node' && layout === 'free' && !connecting) {
+    if (arrows[e.key] && selected && selected.kind === 'node' && graph.layout === 'free' && !connecting) {
       const n = byId(selected.id);
       if (n) {
         e.preventDefault();
         const step = e.shiftKey ? 50 : 10;
         n.x = Math.max(60, n.x + arrows[e.key][0] * step);
         n.y = Math.max(30, n.y + arrows[e.key][1] * step);
-        save();
+        graph.save();
         draw();
         return;
       }

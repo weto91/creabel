@@ -6,8 +6,9 @@ import { excerpt, htmlToText, sanitizeHtml } from '../text.js';
 import { btn, pageHeader, statusDot, promptDialog, notFound, sortable, listSearch, toast, errorText } from '../ui.js';
 import {
   ARCH_KEYS, archItem, ensureArchitecture, displayName, searchText, strandLevel, strandKind, strandSummary, strandColor, STRAND_LEVELS,
-  allScenesOrdered, chaptersOrdered, chapterNumbers, chapterLabel, scenesOf, validIds,
+  allScenesOrdered, chaptersOrdered, chapterNumbers, chapterLabel, scenesOf,
 } from '../model.js';
+import { linksIn } from '../links.js';
 import { richFieldPage, autosaveDelay } from '../components.js';
 import { ioMenu } from '../elementio.js';
 
@@ -47,8 +48,8 @@ export async function architecturePage({ el, pid, refresh }) {
   const scenes = allScenesOrdered();
   const firstOfChapter = new Set(chaptersOrdered().map((c) => (scenesOf(c.id)[0] || {}).id).filter(Boolean));
   const numbers = chapterNumbers();
-  const inStrand = (scene, s) => validIds(scene.data.strands).includes(s.id);
-  const orphan = scenes.filter((scene) => !validIds(scene.data.strands).length).length;
+  const inStrand = (scene, s) => linksIn(scene, 'strands').includes(s.id);
+  const orphan = scenes.filter((scene) => !linksIn(scene, 'strands').length).length;
 
   const row = (s) => {
     const on = scenes.map((scene) => inStrand(scene, s));

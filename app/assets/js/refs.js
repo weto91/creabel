@@ -11,6 +11,7 @@ import { isApp } from './platform.js';
 import { openFile } from './savefile.js';
 import { btn, addBtn, linkBtn, confirmDialog, modal, pickDialog, promptDialog, toast, errorText } from './ui.js';
 import { allScenesOrdered, chapterLabel, chapterNumbers, chaptersOrdered, displayName, entityHref, entityLabel, kindsFor, kindGroup } from './model.js';
+import { linksIn, linksPatch } from './links.js';
 
 export const REFERENCE_KINDS = ['link', 'article', 'image', 'map', 'plan', 'document', 'excerpt'];
 const KIND_ICONS = { link: 'link', article: 'note', image: 'image', map: 'pin', plan: 'layers', document: 'folder', excerpt: 'feather' };
@@ -36,7 +37,7 @@ export function refHost(ref) {
 }
 
 export function refLinks(ref) {
-  return (Array.isArray(ref.data.links) ? ref.data.links : []).filter((id) => store.get(id));
+  return linksIn(ref, 'links');
 }
 
 /** Referencias vinculadas a una escena o a un elemento. */
@@ -69,7 +70,7 @@ export function linkTargets() {
 async function setLinked(ref, targetId, linked) {
   const links = refLinks(ref).filter((id) => id !== targetId);
   if (linked) links.push(targetId);
-  await store.patchData(ref.id, { links });
+  await store.patchData(ref.id, linksPatch(ref, 'links', links));
 }
 
 /**

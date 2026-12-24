@@ -3,7 +3,7 @@
 //   get(path)        → Uint8Array, o null si no existe
 //   put(path, bytes) → crea las carpetas que falten
 //   del(path)
-//   check()          → comprueba que se puede leer y escribir (para «Probar conexión»)
+//   check(dir)       → comprueba que se puede leer y escribir en esa carpeta (al conectar)
 // «No existe» y «no se ha podido leer» son cosas distintas: lo segundo es siempre un error. Si
 // un fallo de lectura se diera por carpeta vacía, parecería que el destino ha perdido los datos.
 import { tauri } from '../platform.js';
@@ -15,7 +15,7 @@ const PARTIAL = '.parcial';
 
 function httpError(status, what) {
   const err = new Error(`${what}: ${status}`);
-  err.code = status === 401 || status === 403 ? 'sync_auth' : 'sync_http';
+  err.code = status === 401 || status === 403 ? 'sync_auth' : status === 507 ? 'sync_full' : 'sync_http';
   err.status = status;
   return err;
 }
@@ -190,9 +190,9 @@ export function webdavTransport({ url, user = '', password = '', secret = '', ro
       const res = await request('DELETE', path);
       if (!(res.ok || res.status === 404)) throw httpError(res.status, 'DELETE ' + path);
     },
-    async check() {
-      await mkdirs('proyectos');
-      const probe = `proyectos/.prueba-${Date.now()}.txt`;
+    async check(dir = 'proyectos') {
+      await mkdirs(dir);
+      const probe = `${dir ? dir + '/' : ''}.prueba-${Date.now()}.txt`;
       await this.put(probe, new TextEncoder().encode('creabel'));
       const back = await this.get(probe);
       await this.del(probe);

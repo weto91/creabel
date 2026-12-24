@@ -1,7 +1,8 @@
 // Dibujo de un grafo de relaciones: los elementos en círculo (agrupados por tipo), una línea
 // por relación —más gruesa cuanto más pesa— y, debajo, la lista de cada elemento con las
 // suyas. Al pasar el ratón por un elemento (o al pulsarlo, para fijarlo) se resaltan sus
-// relaciones y se leen sus rótulos. Lo usan las relaciones automáticas y la vista general.
+// relaciones y se leen sus rótulos. Lo usan las relaciones automáticas, la vista general y la
+// pestaña «Relaciones» de cada tipo de ficha.
 import { h, icon } from './dom.js';
 import { t } from './i18n.js';
 import { entityHref, ENTITY_TYPES, strandColor } from './model.js';
@@ -121,10 +122,12 @@ export function graphView({ nodes, edges, kinds = null, label }) {
         const out = e.a === n.key;
         const other = byKey.get(out ? e.b : e.a);
         const color = kindColor(e);
-        return h('li', { class: e.soft || e.deduced ? 'is-soft' : '', title: e.notes && e.notes.length ? e.notes.join(' · ') : null },
+        const label = h('span.relall-label', e.label);
+        const who = h('strong', name(other));
+        return h('li', { class: e.soft || e.deduced ? 'is-soft' : '', title: !kinds && e.sources ? null : e.notes && e.notes.length ? e.notes.join(' · ') : null },
           h('span.relall-arrow', e.both || !e.directed ? '↔' : out ? '→' : '←'),
-          h('strong', name(other)),
-          h('span.relall-label', e.label),
+          // Una relación apuntada se lee como una frase («→ madre de Luis») y dice dónde está.
+          ...(!kinds && e.sources ? [label, who, h('span.relall-maps', e.sources.flatMap((s, i) => [i ? ', ' : '', h('a', { href: entityHref(s.entity) }, s.label)]))] : [who, label]),
           color ? h('span.graph-kind', { style: { '--edge': color } }, kinds[e.kind].label) : null);
       })));
     block.addEventListener('mouseenter', () => focus(n.key));

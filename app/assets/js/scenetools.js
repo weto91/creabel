@@ -9,7 +9,7 @@ import { api } from './api.js';
 import { sanitizeHtml, formatNumber } from './text.js';
 import { btn, pickDialog, toast } from './ui.js';
 import {
-  displayName, entityHref, chapterLabel, chapterNumbers, chaptersOrdered, scenesOf, kindGroup, ARCH_KEYS, archItem,
+  displayName, entityHref, chapterLabel, chapterNumbers, chaptersOrdered, scenesOf, kindGroup, ARCH_KEYS, archItem, kindsFor,
 } from './model.js';
 import { pickItem, profileImage, codeTag, sceneTagSummary } from './components.js';
 import { buildSheetBlocks } from './export/sheet.js';
@@ -17,7 +17,7 @@ import { analyzeStyle, totalOf, paragraphsOf, rangeIn } from './style.js';
 import { createReader, speechAvailable, voicesFor } from './speech.js';
 
 const SPLIT_KEY = 'creabel.splitRef';
-const SPLIT_TYPES = ['character', 'location', 'object', 'group', 'custom', 'strand', 'note'];
+const SPLIT_TYPES = [...kindsFor('sceneField'), 'note'];
 
 // ---------- Vista partida ----------
 

@@ -8,9 +8,10 @@ import {
   notFound, sortable, moveSortable, titleInput, toast, errorText, hoverPop,
 } from '../ui.js';
 import {
-  chapterKind, chaptersOrdered, chapterNumbers, chapterLabel, chapterWords, chapterStatus, scenesOf, displayName, validIds, releaseChapters,
+  chapterKind, chaptersOrdered, chapterNumbers, chapterLabel, chapterWords, chapterStatus, scenesOf, displayName, releaseChapters,
   strandColor, strandSummary, sceneDuration, povLabel, readingLabel, scenePeople,
 } from '../model.js';
+import { linksIn } from '../links.js';
 
 /** Tiempo de lectura bajo las palabras de una fila (capítulo o escena). Nada si no hay texto. */
 const readLine = (words) => (words > 0 ? h('span.row-read', { title: t('read.timeHint') }, readingLabel(words)) : null);
@@ -32,7 +33,7 @@ export function chapterCast(c) {
   const strands = new Map(); // trama -> en cuántas escenas del capítulo está
   for (const s of scenesOf(c.id)) {
     for (const c of scenePeople(s)) count.set(c.id, (count.get(c.id) || 0) + 1);
-    for (const id of validIds(s.data.strands)) strands.set(id, (strands.get(id) || 0) + 1);
+    for (const id of linksIn(s, 'strands')) strands.set(id, (strands.get(id) || 0) + 1);
   }
   return {
     people: [...count].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id]) => displayName(store.get(id))),
@@ -224,7 +225,7 @@ export async function chapterPage({ el, pid, params, refresh }) {
     const pov = povLabel(s);
     const places = placeTags(s);
     // Cada grupo marcado en la escena se señala con su color.
-    const groups = validIds(s.data.groups).map((id) => store.get(id));
+    const groups = linksIn(s, 'groups').map((id) => store.get(id));
     const node = h('div.list-row', { dataset: { id: s.id } },
       h('a.row-main', { href: `#/p/${pid}/scenes/${s.id}`, draggable: 'false' },
         statusDot(s.status),

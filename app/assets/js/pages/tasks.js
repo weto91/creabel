@@ -4,7 +4,7 @@ import { h, clear } from '../dom.js';
 import { t, tn } from '../i18n.js';
 import { store } from '../store.js';
 import { btn, pageHeader, emptyState, listSearch, toast, errorText } from '../ui.js';
-import { allScenesOrdered, chapterLabel, chapterNumbers, entityLabel } from '../model.js';
+import { allScenesOrdered, chapterLabel, chapterNumbers, entityLabel, ENTITY_TYPES } from '../model.js';
 import { TASK_KINDS, allTasks, isOpen, taskRow, taskDialog, createTask, taskContext } from '../tasks.js';
 
 export async function tasksPage({ el }) {
@@ -55,7 +55,7 @@ export async function tasksPage({ el }) {
         const chapter = store.get(scene.parent_id);
         push('c:' + (chapter ? chapter.id : ''), chapter ? chapterLabel(chapter, numbers) : t('scenes.plural'), sceneOrder.get(scene.id) || 0, task);
       } else if (entity) {
-        push('e:' + entity.type, t(entity.type + '.plural'), 100000 + ['character', 'location', 'object', 'group'].indexOf(entity.type), task);
+        push('e:' + entity.type, t(entity.type + '.plural'), 100000 + Object.keys(ENTITY_TYPES).indexOf(entity.type), task);
       } else {
         push('general', t('tasks.general'), 999999, task);
       }

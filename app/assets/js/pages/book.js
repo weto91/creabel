@@ -10,11 +10,10 @@ import { createEditor } from '../editor.js';
 import { btn, pageHeader, tabs, toast, errorText, confirmDialog, promptDialog } from '../ui.js';
 import { PROJECT_LANGUAGES } from '../model.js';
 import { downloadBackup, createSequel } from '../backup.js';
-import { matterHtml } from '../export/build.js';
+import { matterText, matterValue, saveMatter } from '../matter.js';
 
 const TABS = ['details', 'goals', 'pages', 'project'];
 const AUTOSAVE = 1200; // lo que se espera desde la última letra para guardar
-const MATTER = ['copyright', 'dedication', 'epigraph', 'acknowledgments', 'about'];
 
 export async function bookPage({ el, pid, query }) {
   const p = store.project;
@@ -25,14 +24,7 @@ export async function bookPage({ el, pid, query }) {
 
   // ---------- Páginas preliminares y finales: se guardan solas poco después de cada cambio ----------
 
-  const matter = { ...(p.data.matter || {}) };
-  // Lo escrito con versiones anteriores era texto plano: se pasa a párrafos.
-  for (const key of MATTER) matter[key] = matterHtml(matter[key]);
   let editors = [];
-  const saveMatter = async () => {
-    try { await store.patchProjectData({ matter: { ...matter } }); } catch (err) { toast(errorText(err), 'error'); }
-  };
-  const saveMatterSoon = () => store.patchProjectData({ matter: { ...matter } }, AUTOSAVE);
   const dropEditors = () => {
     for (const e of editors) { e.flush(); e.destroy(); }
     editors = [];
@@ -40,9 +32,9 @@ export async function bookPage({ el, pid, query }) {
 
   const matterField = (key, tall) => {
     const editor = createEditor({
-      value: matter[key] || '', toolbar: 'basic', lang: p.language, placeholder: t(`matter.${key}.placeholder`),
-      onChange: (html) => { matter[key] = html; saveMatterSoon(); },
-      onSave: saveMatter,
+      value: matterText(key), toolbar: 'basic', lang: p.language, placeholder: t(`matter.${key}.placeholder`),
+      onChange: (html) => saveMatter(key, html, AUTOSAVE),
+      onSave: () => store.flush(),
     });
     editors.push(editor);
     return h('div', { class: 'matter-field' + (tall ? ' tall' : '') }, h('span.form-label', t('matter.' + key)), editor.el);
@@ -52,7 +44,7 @@ export async function bookPage({ el, pid, query }) {
   const photoBox = h('div.author-photo');
   const drawPhoto = () => {
     clear(photoBox);
-    const img = matter.photo ? store.images.find((i) => i.id === matter.photo) : null;
+    const img = store.images.find((i) => i.id === matterValue('photo')) || null;
     const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', hidden: true });
     input.addEventListener('change', async () => {
       const file = input.files[0];
@@ -60,8 +52,7 @@ export async function bookPage({ el, pid, query }) {
       try {
         const next = await store.uploadImage(null, file);
         if (img) await store.deleteImage(img.id);
-        matter.photo = next.id;
-        await saveMatter();
+        await saveMatter('photo', next.id);
       } catch (err) { toast(errorText(err), 'error'); }
       drawPhoto();
     });
@@ -74,8 +65,7 @@ export async function bookPage({ el, pid, query }) {
           img ? btn(t('matter.photoRemove'), { icon: 'trash', small: true, kind: 'ghost', onClick: async () => {
             try {
               await store.deleteImage(img.id);
-              matter.photo = '';
-              await saveMatter();
+              await saveMatter('photo', '');
             } catch (err) { toast(errorText(err), 'error'); }
             drawPhoto();
           } }) : null)),
@@ -85,11 +75,6 @@ export async function bookPage({ el, pid, query }) {
   // ---------- Portada y sinopsis ----------
   // La portada es una imagen del proyecto (data.cover); la frase de presentación y la sinopsis
   // se guardan en los datos del proyecto y se guardan solas, como las páginas preliminares.
-
-  let synopsis = p.data.synopsis || '';
-  const saveSynopsis = async () => {
-    try { await store.patchProjectData({ synopsis }); } catch (err) { toast(errorText(err), 'error'); }
-  };
 
   const coverBox = h('div.cover-box');
   const drawCoverBox = () => {
@@ -147,12 +132,9 @@ export async function bookPage({ el, pid, query }) {
     language.value = p.language;
     const logline = input('text', d.logline || '', { maxlength: 300, placeholder: t('synopsis.loglinePlaceholder') });
     const editor = createEditor({
-      value: synopsis, toolbar: 'basic', lang: p.language, placeholder: t('synopsis.placeholder'),
-      onChange: (html) => {
-        synopsis = html;
-        store.patchProjectData({ synopsis }, AUTOSAVE);
-      },
-      onSave: saveSynopsis,
+      value: d.synopsis || '', toolbar: 'basic', lang: p.language, placeholder: t('synopsis.placeholder'),
+      onChange: (html) => store.patchProjectData({ synopsis: html }, AUTOSAVE),
+      onSave: () => store.flush(),
     });
     editors.push(editor);
 
@@ -164,10 +146,11 @@ export async function bookPage({ el, pid, query }) {
           name: name.value.trim(), author: author.value.trim(), language: language.value,
           data_patch: {
             series: series.value.trim(), seriesIndex: series.value.trim() && seriesIndex.value !== '' ? Number(seriesIndex.value) : '',
-            published: published.value || '', publisher: publisher.value.trim(), logline: logline.value.trim(), synopsis,
+            published: published.value || '', publisher: publisher.value.trim(), logline: logline.value.trim(),
           },
         });
-        toast(t('common.saved'), 'success');
+        // La sinopsis va por su cuenta, como al escribirla.
+        if (await store.flush()) toast(t('common.saved'), 'success');
       } catch (err) {
         toast(errorText(err), 'error');
       }
@@ -219,8 +202,10 @@ export async function bookPage({ el, pid, query }) {
 
   const drawPages = () => {
     const contact = h('textarea.input', { rows: 4, maxlength: 2000, placeholder: t('matter.contact.placeholder') });
-    contact.value = matter.contact || '';
-    contact.addEventListener('change', () => { matter.contact = contact.value.trim(); saveMatter(); });
+    contact.value = matterValue('contact');
+    contact.addEventListener('change', async () => {
+      try { await saveMatter('contact', contact.value.trim()); } catch (err) { toast(errorText(err), 'error'); }
+    });
     body.append(
       h('section.panel',
         h('h3', t('matter.front')),

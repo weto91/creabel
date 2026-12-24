@@ -3,7 +3,7 @@ import { zip } from './zip.js';
 import { sanitizeHtml, htmlToText, escapeHtml } from '../text.js';
 import { t } from '../i18n.js';
 import { isApp, isAndroid } from '../platform.js';
-import { printOnAndroid } from '../savefile.js';
+import { print as printOnAndroid } from '../android.js';
 
 const FONTS = {
   serif: { css: "'Times New Roman', Times, serif", docx: 'Times New Roman' },

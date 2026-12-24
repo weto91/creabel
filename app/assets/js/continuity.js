@@ -9,15 +9,17 @@ import { store } from './store.js';
 import { parseLocal, formatDate, formatDateTime } from './text.js';
 import {
   allScenesOrdered, chapterLabel, chapterNumbers, displayName, entityHref, sceneHas, scenePeople, sceneLocations,
-  locationAncestors, parentPairs, eventsOf, eventTime, eventHosts,
+  locationAncestors, eventsOf, eventTime, eventHosts, kindsFor,
 } from './model.js';
+import { linksIn } from './links.js';
+import { parentPairs } from './relations.js';
 
-export const STATE_TYPES = ['character', 'object', 'custom', 'location', 'group'];
+export const STATE_TYPES = kindsFor('states');
 export const READER = 'reader';
 
 /** Cambios de estado apuntados en una escena (de elementos que siguen existiendo). */
 export function sceneStates(scene) {
-  return (Array.isArray(scene.data.states) ? scene.data.states : []).filter((s) => s && store.get(s.entity));
+  return linksIn(scene, 'states');
 }
 
 export { scenePeople };
@@ -47,8 +49,7 @@ export function trackOf(entity) {
 // ---------- Secretos ----------
 
 export function secretReveals(secret) {
-  return (Array.isArray(secret.data.reveals) ? secret.data.reveals : [])
-    .filter((r) => r && store.get(r.scene) && (r.who === READER || store.get(r.who)));
+  return linksIn(secret, 'reveals');
 }
 
 /** Nombre de quien se entera: «El lector» o el personaje. */

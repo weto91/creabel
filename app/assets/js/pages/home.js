@@ -12,9 +12,10 @@ import { api } from '../api.js';
 import { formatNumber, today, dayOffset, formatDate, parseLocal, htmlToText } from '../text.js';
 import { btn, pageHeader, statusDot } from '../ui.js';
 import {
-  chaptersOrdered, chapterStatus, chapterLabel, chapterNumbers, allScenesOrdered, displayName, entityHref, validIds,
+  chaptersOrdered, chapterStatus, chapterLabel, chapterNumbers, allScenesOrdered, displayName, entityHref,
   ARCH_KEYS, archItem,
 } from '../model.js';
+import { linksIn } from '../links.js';
 import { codeTag, sceneTagSummary, viewImage } from '../components.js';
 import { writingStats } from '../stats.js';
 import { allTasks, isOpen, taskContext, kindBadge } from '../tasks.js';
@@ -205,7 +206,7 @@ export async function homePage({ el, pid }) {
   const issues = runChecks().filter((i) => !ignored.has(i.key));
   const errors = issues.filter((i) => i.level === 'error').length;
   const undated = scenes.filter((s) => !s.data.time).length;
-  const noStrand = store.list('strand').length ? scenes.filter((s) => !validIds(s.data.strands).length).length : 0;
+  const noStrand = store.list('strand').length ? scenes.filter((s) => !linksIn(s, 'strands').length).length : 0;
   const notes = [
     errors ? ['error', tn('home.rev.errors', errors), `#/p/${pid}/continuity`] : null,
     issues.length - errors ? ['warn', tn('home.rev.warnings', issues.length - errors), `#/p/${pid}/continuity`] : null,

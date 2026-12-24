@@ -3,6 +3,24 @@
 Todas las versiones de Creabel, de la más reciente a la más antigua. Cada versión publicada toma
 de aquí sus notas: el apartado con su número (`## [0.1.0]`), hasta el siguiente.
 
+## [0.2.2]
+
+### Corregido
+- Al restaurar una ficha de la papelera vuelve también a donde estaba: escenas, grupos, eventos, notas,
+  secretos y relaciones. Antes, si entretanto se había tocado una de ellas, el enlace se perdía.
+- Un mapa de relaciones o las páginas del libro abiertos ya no deshacen lo que cambia mientras tanto
+  otra ventana u otro dispositivo.
+- Una relación que está en la ficha y en un mapa sale una sola vez al exportar, y dice de dónde es.
+- Un personaje principal importado, o convertido desde secundario, tiene ya el estado que le toca por
+  sus apartados, sin tener que abrirlo.
+- Un servidor sin espacio lo dice («No queda espacio.») en vez de dar un número de error.
+- El recordatorio de copias y las copias automáticas cuentan los días igual.
+
+### Cambiado
+- En Android, la aplicación lleva el código optimizado, como pide Google Play.
+- En Android, el permiso de red local se pide al conectar con algo de casa, también al guardar las
+  copias en un servidor. Las tareas automáticas no lo piden nunca.
+
 ## [0.2.1]
 
 ### Corregido

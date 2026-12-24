@@ -11,8 +11,8 @@ import { btn, toast, errorText } from '../ui.js';
 import { formatTimestamp } from '../text.js';
 import { isApp, isAndroid, isDesktopApp } from '../platform.js';
 import { downloadBackup } from '../backup.js';
-import { syncConfig, isLocalServer } from '../local/syncer.js';
-import { needLocalNetwork } from './syncsettings.js';
+import { syncConfig } from '../local/syncer.js';
+import { serverFields } from '../webdavserver.js';
 import { destKinds, openDest, pickFolder, releaseDest, destErrorText } from '../backupdest.js';
 import { autoBackupAvailable, backupConfig, saveBackupConfig, backupStatus, onBackupStatus, backupNow, runAutoBackups, backupErrorText } from '../autobackup.js';
 
@@ -53,7 +53,6 @@ export function backupSection() {
     drawNow();
   };
   const toDest = (cfg) => work('copy', async () => {
-    if (cfg.kind === 'webdav' && isLocalServer(cfg.url)) await needLocalNetwork();
     const out = await backupNow(cfg, chosen());
     toast(t('backup.savedIn', { where: out.label }), 'success', 8000);
     missingToast(out.missing);
@@ -155,11 +154,9 @@ export function backupSection() {
     const fields = h('div');
     const kindSel = choice(kinds.map((k) => [k, t('backup.dest.' + k)]), kind);
     kindSel.addEventListener('change', () => { kind = kindSel.value; drawFields(); });
-    let read = () => null; // lo que hay escrito, como datos de un destino
 
     const save = (cfg) => work('check', async () => {
-      if (cfg.kind === 'webdav' && isLocalServer(cfg.url)) await needLocalNetwork();
-      await openDest(cfg).check();
+      await openDest(cfg, { ask: true }).check();
       await saveBackupConfig({ dest: cfg });
       toast(t('backup.destSaved'), 'success', 6000);
       drawDest();
@@ -173,29 +170,15 @@ export function backupSection() {
         // Si aún no hay nada, se parte del servidor con el que ya se sincroniza.
         const own = saved && saved.kind === 'webdav' ? saved : null;
         const w = own || { ...syncConfig().webdav, root: 'creabel-copias' };
-        const url = input(w.url, { type: 'url', placeholder: 'https://servidor.ejemplo:5006/webdav' });
-        const user = input(w.user);
-        const password = input(w.password, { type: 'password', autocomplete: 'new-password' });
-        const root = input(w.root);
-        const insecure = h('input', { type: 'checkbox' });
-        insecure.checked = !!w.insecure;
-        const warn = h('p.notice.small', t('sync.insecureWarn'));
-        const showWarn = () => { warn.hidden = !insecure.checked; };
-        insecure.addEventListener('change', showWarn);
-        showWarn();
-        read = () => {
-          if (!url.value.trim()) { toast(t('sync.urlMissing'), 'error'); url.focus(); return null; }
-          return { kind: 'webdav', url: url.value.trim(), user: user.value.trim(), password: password.value, root: root.value.trim().replace(/^\/+|\/+$/g, ''), insecure: insecure.checked };
-        };
-        fields.append(h('p.form-hint', t('backup.webdavHint')), row(t('sync.url'), url), row(t('sync.user'), user), row(t('sync.password'), password), row(t('sync.root'), root),
-          h('label.form-check', insecure, h('span', t('sync.insecure'))), warn,
-          h('div.btn-row', btn(t('backup.saveDest'), { icon: 'check', onClick: () => { const cfg = read(); if (cfg) save(cfg); } })));
+        const server = serverFields(w);
+        fields.append(h('p.form-hint', t('backup.webdavHint')), ...server.nodes,
+          h('div.btn-row', btn(t('backup.saveDest'), { icon: 'check', onClick: () => { const cfg = server.read(); if (cfg) save({ kind: 'webdav', ...cfg }); } })));
         return;
       }
       // Una carpeta: en el PC se puede escribir (\\nas\copias); en Android, solo elegir.
       let folder = saved && saved.kind === 'folder' ? saved : null;
       const path = input(folder ? (isAndroid ? destLabel(folder) : folder.path) : '', { placeholder: isDesktopApp ? 'D:\\Copias · \\\\nas\\copias' : '', readonly: isAndroid ? '' : null });
-      read = () => {
+      const read = () => {
         if (!isAndroid) folder = path.value.trim() ? { kind: 'folder', path: path.value.trim(), name: '' } : null;
         if (!folder) toast(t('backup.destMissing'), 'info', 5000);
         return folder;

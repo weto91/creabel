@@ -5,7 +5,8 @@ import { h, clear, icon } from '../dom.js';
 import { t, tn } from '../i18n.js';
 import { store } from '../store.js';
 import { btn, pageHeader, emptyState, statusDot, menuButton, promptDialog, formDialog, toast, errorText } from '../ui.js';
-import { chaptersOrdered, chapterNumbers, chapterLabel, chapterWords, scenesOf, displayName, validIds, entityHref, strandColor } from '../model.js';
+import { chaptersOrdered, chapterNumbers, chapterLabel, chapterWords, scenesOf, displayName, entityHref, strandColor } from '../model.js';
+import { linksIn } from '../links.js';
 import { sceneTagSummary, codeTag } from '../components.js';
 import { createScene } from './chapters.js';
 
@@ -29,7 +30,7 @@ export async function boardPage({ el, pid }) {
   };
 
   const card = (s, chapters, numbers) => {
-    const strandIds = validIds(s.data.strands);
+    const strandIds = linksIn(s, 'strands');
     const tags = sceneTagSummary(s);
     const summary = h('p', { class: 'board-summary' + (s.data.summary ? '' : ' no-summary') }, s.data.summary || t('board.noSummary'));
     // El resumen se edita en la propia tarjeta.
@@ -127,7 +128,7 @@ export async function boardPage({ el, pid }) {
       return;
     }
     const numbers = chapterNumbers();
-    const used = strands.filter((st) => store.list('scene').some((s) => validIds(s.data.strands).includes(st.id)));
+    const used = strands.filter((st) => store.list('scene').some((s) => linksIn(s, 'strands').includes(st.id)));
     const board = h('div.board', chapters.map((c) => column(c, chapters, numbers)));
     body.append(
       used.length ? h('p.board-legend', used.map((st) => h('span', { title: displayName(st) }, h('span.board-strand', { style: { background: strandColor(st.id) } }), h('span.board-legend-name', displayName(st))))) : null,

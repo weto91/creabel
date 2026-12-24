@@ -11,7 +11,7 @@ import { bookStats } from '../stats.js';
 import { drawWriting, drawBook } from './stats.js';
 import {
   chaptersOrdered, chapterNumbers, chapterLabel, chapterKind, chapterWords, scenesOf, sceneHas,
-  entityLabel, entityHref, displayName, locationLabel, povLabel, sceneNarrator, sceneLocations, locationDetail, sceneDuration,
+  entityLabel, entityHref, displayName, locationLabel, povLabel, sceneNarrator, sceneLocations, locationDetail, sceneDuration, kindsFor,
 } from '../model.js';
 
 // Pestañas de la sección. «Mi escritura» y «El libro» eran la antigua sección «Estadísticas»
@@ -20,7 +20,8 @@ const TABS = ['writing', 'book', 'style', 'chart', 'distribution', 'appearances'
 const TAB_LABEL = { writing: 'stats.tabWriting', book: 'stats.tabBook', style: 'style.tab', chart: 'analysis.chart', distribution: 'analysis.distribution', appearances: 'analysis.appearances' };
 const DISTRIBUTIONS = ['characters', 'locations', 'objects', 'strands', 'groups', 'pov'];
 const CHART_KEY = 'creabel.chart';
-const CHART_TYPES = ['character', 'strand', 'location', 'object', 'group', 'custom'];
+// Los que se marcan en las escenas, con las tramas detrás de los personajes.
+const CHART_TYPES = ['character', 'strand', ...kindsFor('sceneField').filter((type) => type !== 'character' && type !== 'strand')];
 const CHART_ALL_KEY = 'creabel.chartAll'; // proyectos en los que el gráfico muestra todo
 const MATRIX_TYPES = { characters: 'character', locations: 'location', objects: 'object', strands: 'strand', groups: 'group' };
 

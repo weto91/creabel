@@ -7,6 +7,7 @@ import { excerpt } from '../text.js';
 import { createEditor } from '../editor.js';
 import { btn, chooseBtn, pageHeader, emptyState, promptDialog, confirmDialog, pickDialog, menuButton, notFound, titleInput, listSearch, toast, errorText } from '../ui.js';
 import { chapterNumbers, displayName, entityHref, searchText } from '../model.js';
+import { linksPatch } from '../links.js';
 import { autosaveDelay } from '../components.js';
 import { REFERENCE_KINDS, refKind, refIcon, refLinks, refSummary, safeUrl, isImage, linkLabel, linkTargets, filesPanel } from '../refs.js';
 
@@ -107,14 +108,14 @@ export async function referencePage({ el, pid, params }) {
     linksPanel.append(h('div.panel-head', h('h3', t('reference.linkedTo')), chooseBtn(async () => {
       const picked = await pickDialog({ title: t('reference.linkedTo'), items: linkTargets(), selected: refLinks(ref), emptyText: t('reference.nothingToLink') });
       if (!picked) return;
-      await store.patchData(ref.id, { links: picked });
+      await store.patchData(ref.id, linksPatch(ref, 'links', picked));
       drawLinks();
     }, linked.length > 0)));
     linksPanel.append(linked.length
       ? h('div.chips', linked.map((e) => h('span.chip',
         h('a', { href: entityHref(e) }, linkLabel(e, numbers)),
         h('button.chip-x', { type: 'button', 'aria-label': t('reference.unlink'), onclick: async () => {
-          await store.patchData(ref.id, { links: refLinks(ref).filter((id) => id !== e.id) });
+          await store.patchData(ref.id, linksPatch(ref, 'links', refLinks(ref).filter((id) => id !== e.id)));
           drawLinks();
         } }, icon('x', 12)))))
       : h('p.muted.small', t('reference.notLinked')));

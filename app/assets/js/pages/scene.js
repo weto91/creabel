@@ -13,10 +13,11 @@ import { taskDialog, createTask, tasksPanel, tasksFor, openTaskIds, pruneTodoMar
 import { referencesPanel, refsFor } from '../refs.js';
 import { activity } from '../sessions.js';
 import {
-  allScenesOrdered, chapterLabel, displayName, entityHref, entityLabel, locationLabel, validIds, povLabel,
-  POV_TYPES, POV_WITH_CHARACTER, sceneLocationIds, locationsData, customType, ageAt,
+  allScenesOrdered, chapterLabel, displayName, entityHref, entityLabel, locationLabel, povLabel,
+  POV_TYPES, POV_WITH_CHARACTER, sceneLocationIds, customType, ageAt,
   sceneEvents, eventTime, eventTargets, eventLinks, entityCode, EVENT_MODES, sceneDuration,
 } from '../model.js';
+import { linksIn, linksPatch } from '../links.js';
 import { autosaveDelay, pickItem, titleWithCode, miniCard, codeTag, eventDialog, saveEvent, dateHostScene, eventWhen } from '../components.js';
 import { sceneStates, revealsIn, secretReveals, whoLabel } from '../continuity.js';
 import { stateDialog, revealDialog } from './continuity.js';
@@ -265,8 +266,8 @@ export async function scenePage({ el, pid, params, refresh, query }) {
    * que un campo lea y guarde su lista a su manera (los lugares); `opts.hint` añade una nota.
    */
   const tagField = (label, type, key, opts = {}) => {
-    const ids = opts.ids || validIds(scene.data[key]);
-    const save = opts.save || ((next) => saveTags(ids, next, { [key]: next }));
+    const ids = opts.ids || linksIn(scene, key);
+    const save = opts.save || ((next) => saveTags(ids, next, linksPatch(scene, key, next)));
     const auto = autoSet();
     const pick = async () => {
       const items = store.list(type).map((e) => pickItem(e, {
@@ -348,7 +349,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
   // recorren. Se guardan en data.locations; data.locationId sigue llevando el primero.
   const locationField = () => {
     // Dejarlo vacío a propósito: que la detección no lo rellene con los lugares mencionados.
-    const save = (nextIds) => saveTags(sceneLocationIds(scene), nextIds, locationsData(nextIds), nextIds.length ? [] : store.list('location').map((l) => l.id));
+    const save = (nextIds) => saveTags(sceneLocationIds(scene), nextIds, linksPatch(scene, 'locations', nextIds), nextIds.length ? [] : store.list('location').map((l) => l.id));
     return tagField(t('location.plural'), 'location', 'locations', { ids: sceneLocationIds(scene), save, hint: t('tags.locationsOrder') });
   };
 
@@ -386,7 +387,8 @@ export async function scenePage({ el, pid, params, refresh, query }) {
   // temporal, salen dentro de ella) o que aquí SE CUENTAN (un recuerdo: conservan su fecha).
   const eventsField = () => {
     const list = sceneEvents(scene);
-    const linksOf = (ev) => (Array.isArray(ev.data.scenes) ? ev.data.scenes : []).filter((l) => l && store.get(l.id));
+    const linksOf = (ev) => linksIn(ev, 'scenes');
+    const saveLinks = (ev, links) => store.patchData(ev.id, linksPatch(ev, 'scenes', links));
     const guard = async (fn) => {
       try { await fn(); } catch (err) { toast(errorText(err), 'error'); }
       renderSide();
@@ -402,7 +404,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
       const picked = await pickDialog({ title: t('events.linkHere'), items, selected: [], emptyText: t('events.noneToLink') });
       if (!picked || !picked.length) return;
       await guard(async () => {
-        for (const id of picked) await store.patchData(id, { scenes: [...linksOf(store.get(id)), { id: scene.id, mode: 'in' }] });
+        for (const ev of picked.map((id) => store.get(id))) await saveLinks(ev, [...linksOf(ev), { id: scene.id, mode: 'in' }]);
         // Una escena sin fecha toma la del primer evento que la tenga.
         const dated = picked.map((id) => store.get(id)).find((ev) => ev.data.time);
         if (!scene.data.time && dated) await dateHostScene([{ id: scene.id, mode: 'in' }], dated.data.time);
@@ -415,7 +417,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
     const row = ({ ev, mode }) => {
       const sel = h('select.input.event-mode', { 'aria-label': t('events.mode') }, EVENT_MODES.map((m) => h('option', { value: m }, t('events.mode.' + m))));
       sel.value = mode;
-      sel.addEventListener('change', () => guard(() => store.patchData(ev.id, { scenes: linksOf(ev).map((l) => (l.id === scene.id ? { ...l, mode: sel.value } : l)) })));
+      sel.addEventListener('change', () => guard(() => saveLinks(ev, linksOf(ev).map((l) => (l.id === scene.id ? { ...l, mode: sel.value } : l)))));
       // La tarjeta informa del hecho: qué es, cuándo ocurre, a quién afecta y en qué otras
       // escenas está, para saber de un vistazo qué tiene que ver la escena con él.
       const targets = eventTargets(ev);
@@ -427,7 +429,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
             const out = await eventDialog(ev);
             if (out) await guard(() => saveEvent(ev, out));
           } }),
-          btn('', { icon: 'x', small: true, kind: 'ghost', title: t('events.unlink'), onClick: () => guard(() => store.patchData(ev.id, { scenes: linksOf(ev).filter((l) => l.id !== scene.id) })) })),
+          btn('', { icon: 'x', small: true, kind: 'ghost', title: t('events.unlink'), onClick: () => guard(() => saveLinks(ev, linksOf(ev).filter((l) => l.id !== scene.id))) })),
         eventTime(ev) ? h('span.event-card-when', eventWhen(ev)) : null,
         ev.data.description ? h('p.event-card-text', ev.data.description) : null,
         targets.length ? h('div.chips', targets.map((e) => h('a', { class: 'chip k-' + e.type, href: entityHref(e) }, displayName(e)))) : null,
@@ -448,7 +450,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
   const continuityBox = () => {
     const states = sceneStates(scene);
     const reveals = revealsIn(scene);
-    const removeState = (state) => store.patchData(scene.id, { states: sceneStates(scene).filter((s) => s.id !== state.id) });
+    const removeState = (state) => store.patchData(scene.id, linksPatch(scene, 'states', sceneStates(scene).filter((s) => s.id !== state.id)));
     return [
       h('div.tag-field',
         h('div.tag-head', h('span.form-label', t('state.title')),
@@ -467,7 +469,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
         reveals.length ? h('div.state-list', reveals.map(({ secret, reveal }) => h('div.state-item',
           h('p', h('strong', whoLabel(reveal.who)), ': ', displayName(secret)),
           btn('', { icon: 'trash', small: true, kind: 'ghost', title: t('common.remove'), onClick: async () => {
-            await store.patchData(secret.id, { reveals: secretReveals(secret).filter((r) => r.id !== reveal.id) });
+            await store.patchData(secret.id, linksPatch(secret, 'reveals', secretReveals(secret).filter((r) => r.id !== reveal.id)));
             renderSide();
           } }))))
           : h('p.muted.small', t('secret.noneHere'))),
@@ -524,8 +526,8 @@ export async function scenePage({ el, pid, params, refresh, query }) {
     // La ficha se organiza en bloques plegables. Plegado, cada bloque resume en una línea lo
     // que contiene, de modo que la escena se lee de un vistazo y solo se abre lo que se va a tocar.
     const d = scene.data;
-    const names = (ids, max = 3) => {
-      const list = validIds(ids).map((id) => entityLabel(store.get(id)));
+    const names = (key, max = 3) => {
+      const list = linksIn(scene, key).map((id) => entityLabel(store.get(id)));
       return list.length > max ? `${list.slice(0, max).join(', ')} +${list.length - max}` : list.join(', ');
     };
     const join = (...parts) => parts.filter(Boolean).join(' · ');
@@ -552,7 +554,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
       h('div.side-top',
         h('h3', t('side.title')),
         statusPicker(scene.status, (s) => store.update(scene.id, { status: s }))),
-      group('who', 'users', t('side.who'), join(names(d.characters), povLabel(scene), names(d.groups)), [
+      group('who', 'users', t('side.who'), join(names('characters'), povLabel(scene), names('groups')), [
         tagField(t('character.plural'), 'character', 'characters'),
         povField(),
         tagField(t('group.plural'), 'group', 'groups'),
@@ -568,7 +570,7 @@ export async function scenePage({ el, pid, params, refresh, query }) {
         events.filter((x) => x.mode === 'in').map((x) => displayName(x.ev)).join(', '),
         events.some((x) => x.mode === 'told') ? `${t('events.toldShort')}: ${events.filter((x) => x.mode === 'told').map((x) => displayName(x.ev)).join(', ')}` : ''),
       eventsField(), events.length),
-      group('plot', 'layers', t('side.plot'), join(names(d.strands), names(d.objects), names(d.custom)), [
+      group('plot', 'layers', t('side.plot'), join(names('strands'), names('objects'), names('custom')), [
         tagField(t('strand.plural'), 'strand', 'strands'),
         tagField(t('object.plural'), 'object', 'objects'),
         // Fichas propias (naves, tecnologías…), si el proyecto tiene alguna.

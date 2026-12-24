@@ -8,6 +8,7 @@ import { btn, pageHeader, toast, errorText } from '../ui.js';
 import { SETTINGS_SECTIONS, settingsSection } from '../settings-sections.js';
 import { DATE_FORMATS, NUMBER_FORMATS, sampleDate, sampleTime, sampleNumber } from '../text.js';
 import { isDesktopApp, isStoreApp, isNarrow } from '../platform.js';
+import { lastCrash, forgetCrash } from '../android.js';
 import { checkForUpdate, showUpdateBanner, selfUpdates } from '../update.js';
 import { syncSection } from './syncsettings.js';
 import { backupSection } from './backupsettings.js';
@@ -19,9 +20,7 @@ import { navSlotChoices, NAV_SLOT_DEFAULTS, redrawNav } from '../shell.js';
  * avisar del fallo, o borrar. Devuelve null si no hay nada apuntado.
  */
 function crashPanel() {
-  const bridge = typeof window !== 'undefined' ? window.CreabelAndroid : null;
-  let text = '';
-  try { text = bridge && bridge.lastCrash ? String(bridge.lastCrash() || '') : ''; } catch (err) { text = ''; }
+  const text = lastCrash();
   if (!text.trim()) return null;
   const pre = h('pre.crash-text', text);
   const copy = async () => {
@@ -45,7 +44,7 @@ function crashPanel() {
     h('div.btn-row',
       btn(t('crash.copy'), { icon: 'copy', onClick: copy }),
       btn(t('common.delete'), { kind: 'ghost', onClick: () => {
-        try { bridge.clearLastCrash(); } catch (err) { /* se borrará la próxima vez */ }
+        forgetCrash();
         box.remove();
       } })));
   return box;

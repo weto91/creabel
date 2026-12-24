@@ -19,21 +19,22 @@ export class ApiError extends Error {
   }
 }
 
-export async function initApi() {
+/** `adapter`: dónde guardar, si no es el sitio de siempre (las pruebas usan memoryAdapter). */
+export async function initApi({ adapter = null } = {}) {
   if (isSecondaryWindow) {
     remote = (await import('./windows.js')).remoteEngine();
     return;
   }
-  if (!isApp && !new URLSearchParams(location.search).has('mock')) {
+  if (!adapter && !isApp && !new URLSearchParams(location.search).has('mock')) {
     throw new ApiError('not_app', 'Fuera de la aplicación, la interfaz solo se abre en modo de prueba: añade ?mock a la dirección.');
   }
   const { createEngine } = await import('./local/engine.js');
   // La página de pruebas del navegador imita Tauri, pero guarda como el modo de prueba.
   const real = isApp && !window.__CREABEL_TEST__;
-  const adapter = real
+  const usual = async () => (real
     ? (await import('./local/adapter-tauri.js')).tauriAdapter()
-    : (await import('./local/adapter-browser.js')).browserAdapter();
-  local = createEngine({ adapter });
+    : (await import('./local/adapter-browser.js')).browserAdapter());
+  local = createEngine({ adapter: adapter || await usual() });
   await local.ready;
 }
 

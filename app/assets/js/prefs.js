@@ -61,6 +61,10 @@ export function initLocalPrefs() {
   // La primera vez, el idioma del sistema (o el más parecido de los que tiene Creabel).
   prefs = { ...DEFAULT_PREFS, lang: matchLang(navigator.language || 'es'), ...local };
   applyPrefs();
+  // Con el tema «como el sistema», la aplicación cambia cuando cambia él.
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (prefs.theme === 'system') applyPrefs();
+  });
 }
 
 export async function loadPrefs() {
@@ -112,7 +116,3 @@ export function applyPrefs() {
     // Almacenamiento local no disponible: no es crítico.
   }
 }
-
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-  if (prefs.theme === 'system') applyPrefs();
-});

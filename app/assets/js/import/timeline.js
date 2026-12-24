@@ -14,7 +14,8 @@ import { store } from '../store.js';
 import { formatDateTime } from '../text.js';
 import { clean, plain, defaultOrder, detectOrder, parseDate, parseClock } from '../dateparse.js';
 import { modal, btn, toast, errorText } from '../ui.js';
-import { displayName, entityLabel, chapterLabel, chapterNumbers, validIds, EVENT_TARGET_TYPES, eventTime, eventInherits, eventLinks } from '../model.js';
+import { displayName, entityLabel, chapterLabel, chapterNumbers, EVENT_TARGET_TYPES, eventTime, eventInherits, eventLinks } from '../model.js';
+import { linksIn, linksPatch } from '../links.js';
 import { openZip } from './unzip.js';
 import { readDraft } from './draft.js';
 import { loadVocabulary, labelSet, vocabulary } from './vocabulary.js';
@@ -415,11 +416,11 @@ export function planTimelineImport(rows) {
     if (!inherits && (ev.data.time || '') !== row.time) changes.time = row.time;
     if (linksOk) {
       const now = eventLinks(ev).map((l) => `${l.scene.id}:${l.mode}`).sort().join();
-      if (links.map((l) => `${l.id}:${l.mode}`).sort().join() !== now) changes.scenes = links;
+      if (links.map((l) => `${l.id}:${l.mode}`).sort().join() !== now) Object.assign(changes, linksPatch(ev, 'scenes', links));
     }
     if (row.description !== undefined && clean(row.description) !== clean(ev.data.description)) changes.description = row.description;
     // Si algún nombre no se reconoce, no se toca a quién pertenece: se perdería sin querer.
-    if (names.given && !names.unknown.length && !sameSet(names.ids, validIds(ev.data.targets))) changes.targets = names.ids;
+    if (names.given && !names.unknown.length && !sameSet(names.ids, linksIn(ev, 'targets'))) Object.assign(changes, linksPatch(ev, 'targets', names.ids));
     if (Object.keys(changes).length) plan.update.push({ ev, title: displayName(ev), time: row.time, from: ev.data.time || '', changes });
     else plan.same++;
   }

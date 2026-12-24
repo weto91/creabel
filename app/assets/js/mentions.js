@@ -2,12 +2,14 @@
 // del proyecto por su nombre (o sus otros nombres) y mantiene al día las etiquetas de la escena.
 import { store } from './store.js';
 import { htmlToText } from './text.js';
-import { validIds, sceneLocationIds, sceneField, locationsData } from './model.js';
+import { sceneField, kindsFor } from './model.js';
+import { linksIn, linksPatch } from './links.js';
 import { styleSheet, fold } from './style.js';
 
-const DETECT_TYPES = ['character', 'location', 'object', 'group'];
+/** Los tipos de ficha que se reconocen en el texto por su nombre: los que se marcan en la escena y tienen otros nombres. */
+export const DETECT_TYPES = kindsFor('aliases').filter(sceneField);
 // Los lugares van aparte: de ellos la detección solo propone uno (ver computeAutoTags).
-const LIST_FIELDS = Object.fromEntries(['character', 'object', 'group'].map((type) => [type, sceneField(type)]));
+const LIST_FIELDS = Object.fromEntries(DETECT_TYPES.filter((type) => type !== 'location').map((type) => [type, sceneField(type)]));
 
 // Artículos y tratamientos: los del idioma de la novela (su hoja de revisión, style/<idioma>.js)
 // y, siempre, los del español y el inglés.
@@ -138,8 +140,8 @@ export function computeAutoTags(scene, found) {
   const live = new Set();
 
   for (const [type, key] of Object.entries(LIST_FIELDS)) {
-    const stored = Array.isArray(d[key]) ? d[key] : [];
-    const next = validIds(stored).filter((id) => !(auto.has(id) && !found.counts.has(id)));
+    const stored = linksIn(scene, key);
+    const next = stored.filter((id) => !(auto.has(id) && !found.counts.has(id)));
     const detected = store.list(type)
       .filter((e) => found.counts.has(e.id))
       .sort((a, b) => found.firstPos.get(a.id) - found.firstPos.get(b.id));
@@ -149,14 +151,14 @@ export function computeAutoTags(scene, found) {
         auto.add(e.id);
       }
     }
-    if (next.join() !== stored.join()) patch[key] = next;
+    if (next.join() !== stored.join()) Object.assign(patch, linksPatch(scene, key, next));
     for (const id of next) live.add(id);
   }
 
   // Lugares: una escena puede tener varios, pero la detección solo propone uno, el más
   // mencionado (nombrar un sitio no es estar en él), y solo si no hay ninguno o el único que
   // hay lo puso ella. En cuanto el usuario elige alguno a mano, la lista es suya.
-  const stored = sceneLocationIds(scene);
+  const stored = linksIn(scene, 'locations');
   let locations = stored;
   if (!stored.length || (stored.length === 1 && auto.has(stored[0]))) {
     const best = store.list('location')
@@ -164,13 +166,14 @@ export function computeAutoTags(scene, found) {
       .sort((a, b) => found.counts.get(b.id) - found.counts.get(a.id) || found.firstPos.get(a.id) - found.firstPos.get(b.id))[0];
     locations = best ? [best.id] : [];
     if (locations.join() !== stored.join()) {
-      Object.assign(patch, locationsData(locations));
+      Object.assign(patch, linksPatch(scene, 'locations', locations));
       if (best) auto.add(best.id);
     }
   }
   for (const id of locations) live.add(id);
 
-  for (const id of [...auto]) if (!live.has(id)) auto.delete(id);
+  // Lo que está en la papelera sigue siendo automático: puede volver.
+  for (const id of [...auto]) if (!live.has(id) && store.get(id)) auto.delete(id);
   const autoList = [...auto];
   if (autoList.join() !== (Array.isArray(d.autoTags) ? d.autoTags : []).join()) patch.autoTags = autoList;
   return Object.keys(patch).length ? patch : null;

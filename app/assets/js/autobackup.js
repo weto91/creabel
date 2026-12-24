@@ -3,22 +3,19 @@
 // su última copia y cuando ya les toca. También hacen las copias a mano hacia un destino.
 //
 // Todo se guarda en este dispositivo (no se sincroniza: la carpeta de un PC no existe en el móvil):
-//   backupConfig  { auto, every (días), keep (cuántas por proyecto; 0 = todas), dest }
-//   backupState   { projects: { id: { at, files: [nombres] } }, lastAt, error: { at, code, message } }
-// `files` son las copias automáticas que ESTE dispositivo ha dejado en el destino actual: al pasar
-// de `keep` se borran las más antiguas de esa lista y ninguna otra (ni las hechas a mano, ni las de
-// otro dispositivo que use la misma carpeta).
+// backupConfig { auto, every (días), keep (cuántas por proyecto; 0 = todas), dest } y las copias hechas
+// (backuphistory.js, que decide a quién le toca y cuáles sobran).
 import { api, localEngine } from './api.js';
 import { store } from './store.js';
 import { t } from './i18n.js';
-import { slugify, today, dayOffset } from './text.js';
+import { slugify, today } from './text.js';
 import { toast } from './ui.js';
 import { isApp } from './platform.js';
-import { buildBackupZip, markBackup, stamp } from './backup.js';
+import { buildBackupZip } from './backup.js';
+import { stamp, noteCopy, autoCopies, saveAutoCopies, forgetAutoCopies, autoCopyDue, addCopy, withoutCopy } from './backuphistory.js';
 import { openDest, freeName, releaseDest, destErrorText } from './backupdest.js';
 
 const CONFIG = 'backupConfig';
-const STATE = 'backupState';
 const FIRST = 60 * 1000; // al abrir, se deja primero que el usuario se ponga a lo suyo
 const EVERY = 10 * 60 * 1000; // cada cuánto se mira si toca
 const RETRY = 60 * 60 * 1000; // tras un fallo, cuándo se vuelve a intentar
@@ -37,14 +34,8 @@ export function backupConfig() {
   return { ...defaults(), ...((eng && eng.kvGet(CONFIG)) || {}) };
 }
 
-function state() {
-  const eng = localEngine();
-  const saved = (eng && eng.kvGet(STATE)) || {};
-  return { lastAt: '', error: null, ...saved, projects: { ...(saved.projects || {}) } };
-}
-
 async function saveState(patch) {
-  await localEngine().kvSet(STATE, { ...state(), ...patch });
+  await saveAutoCopies(patch);
   emit();
 }
 
@@ -59,7 +50,7 @@ export async function saveBackupConfig(patch) {
     // Otro sitio: allí no hay ninguna copia de este dispositivo, así que toca hacerlas todas. Las
     // que hubiera en el anterior se quedan como están.
     releaseDest(before.dest);
-    await localEngine().kvSet(STATE, { projects: {}, lastAt: '', error: null });
+    await forgetAutoCopies();
   }
   emit();
   return next;
@@ -69,7 +60,7 @@ export async function saveBackupConfig(patch) {
  * Cómo van: { running, lastAt, error, projects: { id: { at, files, partial, missing } } }. Las
  * fechas, en UTC. partial: copias a las que les falta algún archivo; missing: los que faltan en la última.
  */
-export const backupStatus = () => ({ ...state(), running });
+export const backupStatus = () => ({ ...autoCopies(), running });
 export function onBackupStatus(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function emit() { for (const fn of [...listeners]) { try { fn(backupStatus()); } catch (err) { console.error(err); } } }
 
@@ -91,7 +82,7 @@ async function copyTo(dest, pid, { open }) {
   const out = await buildBackupZip(pid, { open });
   const name = freeName(fileName(out.name), await dest.list());
   await dest.write(name, out.blob);
-  await markBackup(pid, at);
+  await noteCopy(pid, at);
   return { name, at, missing: out.missing };
 }
 
@@ -104,7 +95,7 @@ export function backupNow(cfg, pids) {
     running = true;
     emit();
     try {
-      const dest = openDest(cfg);
+      const dest = openDest(cfg, { ask: true });
       await dest.check();
       const names = [];
       const missing = [];
@@ -121,19 +112,6 @@ export function backupNow(cfg, pids) {
   });
 }
 
-const dayOf = (utc) => {
-  const d = new Date(utc.replace(' ', 'T') + 'Z');
-  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-
-/** ¿Le toca a este proyecto? Ha cambiado desde su última copia y han pasado los días (de calendario). */
-export function isDue(project, last, every) {
-  if (!last) return true;
-  if (project.updated_at <= last) return false;
-  const day = dayOf(last);
-  return !day || dayOffset(day, Math.max(1, Number(every) || 1)) <= today();
-}
-
 /** El texto de un error de las copias automáticas, con los proyectos que no se han copiado. */
 export function backupErrorText(error) {
   const names = (error && error.projects) || [];
@@ -141,25 +119,18 @@ export function backupErrorText(error) {
 }
 
 /**
- * Apunta una copia automática hecha y borra las que sobran: primero se guarda la nueva y después se
- * borran las más antiguas. Si a la nueva le faltan archivos (no se han podido leer), se dice, y las
- * completas se conservan todas: solo se borran otras a las que también les faltaba algo.
+ * Apunta una copia automática hecha y borra las que sobran (primero se guarda la nueva y después se
+ * borran las más antiguas). Si a la nueva le faltan archivos, se dice.
  */
 async function keepRecord(dest, p, done, keep, stale) {
-  const before = state().projects[p.id] || {};
-  const files = [...(before.files || []), done.name];
-  let partial = (before.partial || []).filter((name) => files.includes(name));
-  if (done.missing.length) partial = [...partial, done.name];
-  while (keep > 0 && files.length > keep) {
-    const old = done.missing.length ? partial.find((name) => name !== done.name) : files[0];
-    if (!old) break;
+  const before = autoCopies().projects[p.id] || {};
+  let { record, surplus } = addCopy(before, done, keep);
+  for (const old of surplus) {
     try { await dest.remove(old); } catch (err) { break; /* se intentará la próxima vez */ }
-    files.splice(files.indexOf(old), 1);
-    partial = partial.filter((name) => name !== old);
+    record = withoutCopy(record, old);
   }
   if (stale()) return; // ha cambiado el sitio mientras se borraban
-  const record = { at: done.at, files, ...(partial.length ? { partial } : {}), ...(done.missing.length ? { missing: done.missing } : {}) };
-  await saveState({ projects: { ...state().projects, [p.id]: record }, lastAt: done.at });
+  await saveState({ projects: { ...autoCopies().projects, [p.id]: record }, lastAt: done.at });
   if (done.missing.length && done.missing.join('\n') !== (before.missing || []).join('\n')) {
     toast(t('backup.autoMissing', { name: p.name, list: done.missing.join(', ') }), 'error', 12000);
   }
@@ -170,7 +141,7 @@ export function runAutoBackups() {
   return serial(async () => {
     const cfg = backupConfig();
     if (!autoBackupAvailable() || !cfg.auto || !cfg.dest) return 0;
-    const due = (await api.get('projects')).filter((p) => isDue(p, (state().projects[p.id] || {}).at, cfg.every));
+    const due = (await api.get('projects')).filter((p) => autoCopyDue(p, cfg.every));
     if (!due.length) return 0;
     running = true;
     emit();
@@ -202,7 +173,7 @@ export function runAutoBackups() {
         await keepRecord(dest, p, done, cfg.keep, stale);
       }
       if (failure) throw Object.assign(new Error(String(failure.message || failure)), { code: failure.code || '', projects: failed });
-      if (state().error) await saveState({ error: null });
+      if (autoCopies().error) await saveState({ error: null });
       warned = false;
     } catch (err) {
       console.warn('Creabel: copia de seguridad automática', err);
@@ -226,7 +197,7 @@ let lastKey = 0;
 
 function tick() {
   if (running || document.hidden || Date.now() - lastKey < QUIET || store.saveState() === 'saving') return;
-  const { error } = state();
+  const { error } = autoCopies();
   if (error && Date.now() - Date.parse(error.at.replace(' ', 'T') + 'Z') < RETRY) return;
   runAutoBackups().catch((err) => console.error(err));
 }

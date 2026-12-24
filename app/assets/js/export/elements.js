@@ -15,16 +15,19 @@ import { htmlToText, formatDate, formatDateTime, slugify } from '../text.js';
 import { saveFile } from '../savefile.js';
 import { formDialog, toast, errorText } from '../ui.js';
 import {
-  ENTITY_TYPES, CHARACTER_SECTIONS, RELATION_TYPES, STRAND_LEVELS, STRAND_KINDS, displayName, entityCode, entityLabel, locationParent, validIds,
-  visibleTraits, questionsFor, eventsOf, eventTime, scenesReferencing, chapterLabel, chapterNumbers, relationsOf, customType, strandLevel, strandKind, hasStatus,
+  ENTITY_TYPES, CHARACTER_SECTIONS, STRAND_LEVELS, STRAND_KINDS, displayName, entityCode, entityLabel, locationParent,
+  visibleTraits, questionsFor, eventsOf, eventTime, scenesReferencing, chapterLabel, chapterNumbers, customType, strandLevel, strandKind, hasStatus,
+  kindsFor,
 } from '../model.js';
+import { linksIn } from '../links.js';
+import { relationsOf } from '../relations.js';
 import { noteLinks, noteTags, linkName } from '../notes.js';
 import { splitAliases } from '../mentions.js';
 import { toDocx } from './formats.js';
 import { tableBlob } from './table.js';
 
 /** Tipos de elemento que se pueden exportar e importar así. */
-export const IO_TYPES = ['character', 'location', 'object', 'group', 'custom', 'note', 'term', 'strand'];
+export const IO_TYPES = kindsFor('io');
 const isMain = (e) => e.type === 'character' && e.data.kind !== 'secondary';
 const hasText = (html) => !!htmlToText(html || '');
 const bodyKey = (type) => (type === 'note' ? 'note.text' : type === 'term' ? 'term.definition' : 'common.description');
@@ -44,7 +47,7 @@ export function columnsFor(type, ct) {
   add('code', 'io.col.code');
   add('name', 'common.name');
   if (type === 'character') add('kind', 'io.col.kind');
-  if (type === 'character' || type === 'object') add('role', 'role.label');
+  if (cfg.role) add('role', 'role.label');
   if (type === 'location') { add('parent', 'location.inside'); add('nation', 'location.nation'); add('state', 'location.state'); add('city', 'location.city'); }
   if (type === 'group') { add('color', 'group.color'); add('members', 'group.members'); }
   if (type === 'strand') { add('level', 'strand.level'); add('strandKind', 'strand.kind'); }
@@ -59,7 +62,7 @@ export function columnsFor(type, ct) {
   if (cfg.questions) add('answers', 'questions.title', true);
   if (cfg.events) add('events', 'events.title', true);
   if (cfg.sceneField) add('appears', 'appears.title', true);
-  if (RELATION_TYPES.includes(type)) add('relations', 'rel.title', true);
+  if (cfg.relations) add('relations', 'rel.title', true);
   return cols;
 }
 
@@ -114,7 +117,7 @@ export function elementData(e) {
   if (e.type === 'location') out.parent = locationParent(e) ? displayName(locationParent(e)) : '';
   if (e.type === 'character') { out.birth = d.birth || ''; out.death = d.death || ''; }
   if (cfg.color || e.type === 'note') out.color = d.color || '';
-  if (cfg.members) out.members = validIds(d.members).map((id) => displayName(store.get(id)));
+  if (cfg.members) out.members = linksIn(e, 'members').map((id) => displayName(store.get(id)));
   if (e.type === 'strand') { out.level = strandLevel(e); out.strand_kind = strandKind(e); }
   if (e.type === 'custom' && customType(e)) {
     out.custom_type = customType(e).name;
@@ -128,7 +131,7 @@ export function elementData(e) {
   if (cfg.questions) out.questions = answersOf(e);
   if (cfg.events) out.events = eventsOf(e.id).map((ev) => ({ time: eventTime(ev), title: displayName(ev), description: ev.data.description || '' }));
   if (cfg.sceneField) out.appears_in = appearancesOf(e);
-  if (RELATION_TYPES.includes(e.type)) out.relations = relationsOf(e.id).map((r) => ({ direction: r.dir, relation: r.label, with: r.other, source: r.map }));
+  if (cfg.relations) out.relations = relationsOf(e).map((r) => ({ direction: r.dir, relation: r.label, with: r.other, source: r.source }));
   return out;
 }
 

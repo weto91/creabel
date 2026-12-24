@@ -13,28 +13,28 @@ import { spanBetween } from '../timespan.js';
 import { exportTimelineDialog } from '../export/timeline.js';
 import { importTimeline } from '../import/timeline.js';
 import {
-  timelineItems, entityLabel, displayName, sceneHas, validIds, chaptersOrdered, chapterNumbers, chapterLabel, scenesOf,
+  timelineItems, entityLabel, displayName, sceneHas, chaptersOrdered, chapterNumbers, chapterLabel, scenesOf,
   allScenesOrdered, entityHref, entityCode, sceneLocations, sceneNarrator, EVENT_TARGET_TYPES,
-  eventTargets, eventTime, eventLinks, sceneEvents, eventLinkCandidates, sceneDuration,
+  eventTargets, eventTime, eventLinks, sceneEvents, eventLinkCandidates, sceneDuration, kindsFor,
 } from '../model.js';
+import { linksIn, linksPatch } from '../links.js';
 import { eventDialog, saveEvent, removeEvent, codeTag, eventScenesNote } from '../components.js';
 
-const KINDS = ['scene', 'character', 'location', 'object', 'group', 'event'];
+const KINDS = ['scene', ...EVENT_TARGET_TYPES, 'event'];
 const KIND_ICONS = { scene: 'book', character: 'user', location: 'pin', object: 'box', group: 'group', strand: 'layers', event: 'calendar', custom: 'grid' };
-const FOCUS_TYPES = ['character', 'location', 'object', 'group', 'custom', 'strand'];
+const FOCUS_TYPES = kindsFor('sceneField');
 const MAX_TAGS = 8;
 const kindLabel = (kind, plural) => t(kind === 'scene' ? (plural ? 'scenes.plural' : 'scenes.singular') : kind === 'event' ? (plural ? 'timeline.generalPlural' : 'timeline.general') : `${kind}.${plural ? 'plural' : 'singular'}`);
 
 /** Elementos marcados en una escena, en el orden en que se muestran: lugar, personajes, objetos y grupos. */
 function sceneTags(scene) {
-  const d = scene.data;
   const out = [];
   out.push(...sceneLocations(scene));
-  const people = validIds(d.characters).map((id) => store.get(id));
+  const people = linksIn(scene, 'characters').map((id) => store.get(id));
   const narrator = sceneNarrator(scene);
   if (narrator && !people.includes(narrator)) people.unshift(narrator);
   out.push(...people);
-  for (const field of ['objects', 'groups', 'custom']) out.push(...validIds(d[field]).map((id) => store.get(id)));
+  for (const field of ['objects', 'groups', 'custom']) out.push(...linksIn(scene, field).map((id) => store.get(id)));
   return out;
 }
 
@@ -221,7 +221,7 @@ export async function timelinePage({ el, refresh }) {
     try {
       const scene = await createScene(out.chapter, out.name);
       await store.patchData(scene.id, { time: ev.data.time || null });
-      await store.patchData(ev.id, { scenes: [...(Array.isArray(ev.data.scenes) ? ev.data.scenes : []), { id: scene.id, mode: 'in' }] });
+      await store.patchData(ev.id, linksPatch(ev, 'scenes', [...linksIn(ev, 'scenes'), { id: scene.id, mode: 'in' }]));
       toast(t('events.sceneCreated', { scene: displayName(scene) }), 'success');
     } catch (err) { toast(errorText(err), 'error'); }
     draw();
@@ -241,7 +241,7 @@ export async function timelinePage({ el, refresh }) {
     const run = async () => {
       try {
         for (const r of rows.filter((x) => x.box.checked)) {
-          await store.patchData(r.ev.id, { scenes: [{ id: r.scene.id, mode: 'in' }] });
+          await store.patchData(r.ev.id, linksPatch(r.ev, 'scenes', [{ id: r.scene.id, mode: 'in' }]));
           changed = true;
         }
         // Los que se dejan sin marcar no son el mismo hecho: no se vuelven a proponer.

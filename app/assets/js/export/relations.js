@@ -5,7 +5,8 @@ import { store } from '../store.js';
 import { slugify } from '../text.js';
 import { saveFile } from '../savefile.js';
 import { formDialog, toast, errorText } from '../ui.js';
-import { allRelations, displayName, entityCode } from '../model.js';
+import { displayName, entityCode } from '../model.js';
+import { allRelations, relationSources } from '../relations.js';
 import { toDocx } from './formats.js';
 import { tableBlob } from './table.js';
 
@@ -17,7 +18,7 @@ export function buildRelationsFile(format, maps) {
   const { nodes, edges } = allRelations(maps);
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   // De dónde sale cada relación: los mapas en los que está dibujada y las fichas en las que está apuntada.
-  const sources = (e) => [...e.maps.map((m) => displayName(m)), ...(e.sheets || []).map((s) => t('rel.sheetOf', { name: displayName(s) }))];
+  const sources = (e) => relationSources(e).map((s) => s.label);
   const rows = edges.map((e) => ({ a: byKey.get(e.a), b: byKey.get(e.b), label: e.label || t('mindmap.noLabel'), both: e.both, maps: sources(e) }));
   const p = store.project;
   if (format === 'csv' || format === 'xlsx') {

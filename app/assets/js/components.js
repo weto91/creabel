@@ -10,10 +10,11 @@ import { getPrefs } from './prefs.js';
 import { btn, addBtn, linkBtn, chooseBtn, hoverPop, toast, errorText, confirmDialog, formDialog, promptDialog, pickDialog, modal, statusPicker, pageHeader, statusDot } from './ui.js';
 import {
   scenesReferencing, chapterLabel, chapterNumbers, displayName, entityHref, locationLabel, povLabel, ENTITY_TYPES, strandSummary,
-  validIds, eventsOf, eventTargets, EVENT_TARGET_TYPES, entityCode, sceneLocations, locationDetail, customSummary, customType,
+  eventsOf, eventTargets, EVENT_TARGET_TYPES, entityCode, sceneLocations, locationDetail, customSummary, customType,
   locationParent, locationChildren, locationDescendants, ageAt, bookSpan,
   allScenesOrdered, eventLinks, eventHosts, eventTellers, eventTime, eventEnd, EVENT_MODES, sceneDuration, locationColor,
 } from './model.js';
+import { linksIn, linksPatch } from './links.js';
 import { extractTraits, traitKey } from './traits.js';
 import { ignoredChecks, setIgnored } from './continuity.js';
 
@@ -204,7 +205,7 @@ export function entitySubtitle(e) {
   if (e.type === 'location') return locationDetail(e) || t('location.singular');
   // Con papel en la historia («Antagonista», «Arma del crimen»), ese es el detalle que se muestra.
   const role = e.data.role && String(e.data.role).trim();
-  if (role && (e.type === 'character' || e.type === 'object')) return role;
+  if (role && (ENTITY_TYPES[e.type] || {}).role) return role;
   if (e.type === 'character') return t(e.data.kind === 'secondary' ? 'character.secondary' : 'character.main');
   if (e.type === 'strand') return strandSummary(e) || t('strand.singular');
   return t(e.type + '.singular');
@@ -220,7 +221,7 @@ export function pickItem(e, extra = {}) {
     sub: e.type === 'location' ? locationDetail(e)
       : e.type === 'custom' ? customSummary(e)
       : e.type === 'strand' ? strandSummary(e)
-        : e.type === 'character' || e.type === 'object' ? (e.data.role || '') : '',
+        : cfg.role ? (e.data.role || '') : '',
     image: img ? api.imageUrl(img) : null,
     icon: e.type === 'custom' ? (customType(e) || {}).icon || 'grid' : cfg.icon || null,
     code: entityCode(e),
@@ -257,7 +258,7 @@ export function miniCard(e, { auto = false, onRemove, note = '' } = {}) {
 export function eventDialog(ev, preset = [], presetScenes = []) {
   return new Promise((resolve) => {
     let done = false;
-    let targets = validIds(ev ? ev.data.targets : preset);
+    let targets = ev ? linksIn(ev, 'targets') : preset.filter((id) => store.get(id));
     // Escenas enlazadas: [{ id, mode }] ('in': ocurre en ella y toma su fecha; 'told': se cuenta en ella).
     let links = ev ? eventLinks(ev).map((l) => ({ id: l.scene.id, mode: l.mode })) : presetScenes.filter((l) => store.get(l.id)).map((l) => ({ ...l }));
     const title = h('input.input', { type: 'text', maxlength: 250, required: true, autocomplete: 'off' });
@@ -367,6 +368,12 @@ export function eventDialog(ev, preset = [], presetScenes = []) {
 export async function saveEvent(ev, out) {
   const data = { time: out.time, description: out.description, targets: out.targets };
   if (out.scenes) data.scenes = out.scenes;
+  if (ev) {
+    // Quitar a todos los que se veían es hacerlo general: tampoco pertenece ya a los de la papelera.
+    const general = !out.targets.length && linksIn(ev, 'targets').length > 0;
+    if (!general) Object.assign(data, linksPatch(ev, 'targets', out.targets));
+    if (out.scenes) Object.assign(data, linksPatch(ev, 'scenes', out.scenes));
+  }
   const saved = ev ? await store.update(ev.id, { name: out.title, data: { ...ev.data, ...data } }) : await store.create('event', { name: out.title, data });
   await dateHostScene(out.scenes, out.time);
   return saved;

@@ -12,6 +12,7 @@ import { addBtn, linkBtn, chooseBtn, pickDialog, promptDialog, toast, errorText 
 import {
   displayName, entityHref, allScenesOrdered, chaptersOrdered, chapterLabel, chapterNumbers, kindsFor, kindGroup,
 } from './model.js';
+import { linksIn, linksPatch } from './links.js';
 import { pickItem, miniCard } from './components.js';
 
 /** Colores que puede llevar una nota (se ven bien en claro y en oscuro). */
@@ -21,7 +22,7 @@ export const NOTE_COLORS = [
 ];
 
 export const noteColor = (note) => (NOTE_COLORS.some(([, hex]) => hex === note.data.color) ? note.data.color : '');
-export const noteLinks = (note) => (Array.isArray(note.data.links) ? note.data.links : []).filter((id) => store.get(id));
+export const noteLinks = (note) => linksIn(note, 'links');
 
 /**
  * Etiquetas de una nota: puede llevar varias y así estar en varias agrupaciones a la vez.
@@ -108,7 +109,7 @@ export function noteSettingsPanel(note) {
     const choose = async () => {
       const picked = await pickDialog({ title: t('note.links'), items: linkItems(), selected: links.map((e) => e.id), emptyText: t('tags.noneAvailable') });
       if (!picked) return;
-      await store.patchData(note.id, { links: picked });
+      await store.patchData(note.id, linksPatch(note, 'links', picked));
       draw();
     };
     wrap.append(
@@ -123,7 +124,7 @@ export function noteSettingsPanel(note) {
       h('div.tag-field',
         h('div.tag-head', h('span.form-label', t('note.links')), chooseBtn(choose)),
         links.length
-          ? h('div.mini-cards', links.map((e) => linkedRow(e, async () => { await store.patchData(note.id, { links: noteLinks(note).filter((id) => id !== e.id) }); draw(); })))
+          ? h('div.mini-cards', links.map((e) => linkedRow(e, async () => { await store.patchData(note.id, linksPatch(note, 'links', noteLinks(note).filter((id) => id !== e.id))); draw(); })))
           : h('p.muted.small', t('note.linksNone'))));
     if (focusTags) tagInput.focus(); // tras añadir una etiqueta, se sigue escribiendo la siguiente
   };
@@ -172,7 +173,7 @@ export function notesPanel(target, { onChange } = {}) {
       for (const n of all) {
         const has = noteLinks(n).includes(target.id);
         const want = picked.includes(n.id);
-        if (has !== want) await store.patchData(n.id, { links: want ? [...noteLinks(n), target.id] : noteLinks(n).filter((id) => id !== target.id) });
+        if (has !== want) await store.patchData(n.id, linksPatch(n, 'links', want ? [...noteLinks(n), target.id] : noteLinks(n).filter((id) => id !== target.id)));
       }
       changed();
     };

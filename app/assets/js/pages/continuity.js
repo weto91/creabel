@@ -7,6 +7,7 @@ import { store } from '../store.js';
 import { uid, formatDateTime } from '../text.js';
 import { btn, addBtn, pageHeader, emptyState, tabs, modal, formDialog, pickDialog, confirmDialog, menuButton, listSearch, toast, errorText } from '../ui.js';
 import { allScenesOrdered, chaptersOrdered, chapterLabel, chapterNumbers, scenesOf, displayName, entityHref, kindGroup, sceneHas, sceneLocationIds } from '../model.js';
+import { linksPatch } from '../links.js';
 import { pickItem, miniCard } from '../components.js';
 import {
   STATE_TYPES, READER, sceneStates, scenePeople, sceneRef, trackOf, secretReveals, whoLabel, runChecks, ignoredChecks, setIgnored,
@@ -61,7 +62,7 @@ export function secretDialog(secret) {
       if (!form.reportValidity()) return;
       const data = { description: description.value.trim(), reveals: rows.filter((r) => r.scene).map((r) => ({ id: r.id || uid(), who: r.who, scene: r.scene })) };
       try {
-        if (secret) await store.update(secret.id, { name: name.value.trim(), data: { ...secret.data, ...data } });
+        if (secret) await store.update(secret.id, { name: name.value.trim(), data: { ...secret.data, ...data, ...linksPatch(secret, 'reveals', data.reveals) } });
         else await store.create('secret', { name: name.value.trim(), data });
         saved = true;
         m.close();
@@ -106,7 +107,7 @@ export function revealDialog(scene) {
         if (secret) {
           // Sin repetir a quien ya se enteraba en esta misma escena.
           const kept = secretReveals(secret).filter((r) => !(r.scene === scene.id && who.includes(r.who)));
-          await store.patchData(secret.id, { reveals: [...kept, ...reveals] });
+          await store.patchData(secret.id, linksPatch(secret, 'reveals', [...kept, ...reveals]));
         } else await store.create('secret', { name: name.value.trim(), data: { description: '', reveals } });
         saved = true;
         m.close();
@@ -147,9 +148,11 @@ export async function stateDialog(scene, state) {
   fields.push({ name: 'gone', label: t('state.gone.' + (entity.type === 'character' ? 'character' : 'other')), type: 'checkbox', value: state ? !!state.gone : false });
   const out = await formDialog({ title: t(state ? 'state.edit' : 'state.add'), fields });
   if (!out) return false;
-  const next = { id: state ? state.id : uid(), entity: entity.id, text: out.text, holder: out.holder || null, gone: !!out.gone };
+  // Si quien lo lleva está en la papelera no se puede elegir en la lista: se conserva.
+  const away = state && state.holder && !store.get(state.holder) ? state.holder : null;
+  const next = { id: state ? state.id : uid(), entity: entity.id, text: out.text, holder: out.holder || away, gone: !!out.gone };
   const all = sceneStates(scene);
-  await store.patchData(scene.id, { states: state ? all.map((s) => (s.id === state.id ? next : s)) : [...all, next] });
+  await store.patchData(scene.id, linksPatch(scene, 'states', state ? all.map((s) => (s.id === state.id ? next : s)) : [...all, next]));
   return true;
 }
 

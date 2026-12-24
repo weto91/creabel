@@ -12,6 +12,7 @@ import { buildNovel, buildDossier } from '../export/build.js';
 import { toTxt, toHtml, toDocx, toEpub, printDocument, EXPORT_FONTS } from '../export/formats.js';
 import { downloadBackup } from '../backup.js';
 import { chaptersOrdered } from '../model.js';
+import { MATTER, matterFilled } from '../matter.js';
 
 const DEFAULTS = {
   what: 'novel', preset: 'custom', format: 'docx', titlePage: true, chapterTitle: 'both', separator: '* * *', sceneTitles: false, glossary: true,
@@ -23,7 +24,6 @@ const DEFAULTS = {
 const SEPARATORS = ['* * *', '#', '—', ''];
 const DOSSIER_SECTIONS = ['architecture', 'characters', 'locations', 'objects', 'groups', 'notes', 'dictionary', 'outline', 'timeline'];
 const PRESETS = ['custom', 'manuscript', 'print', 'ebook'];
-const MATTER = ['copyright', 'dedication', 'epigraph', 'acknowledgments', 'about'];
 // Tamaños de página (mm): los de corte más habituales en impresión bajo demanda.
 const TRIMS = { '5x8': [127, 203.2], '5.5x8.5': [139.7, 215.9], a5: [148, 210], '6x9': [152.4, 228.6], pocket: [110, 178] };
 const MS_PAGES = { a4: [210, 297], letter: [215.9, 279.4] };
@@ -40,8 +40,7 @@ function printLayout(pr) {
   const chars = scenes.reduce((sum, s) => sum + (s.chars || 0), 0);
   const chapters = chaptersOrdered().length;
   const parts = store.list('part').length;
-  const matter = store.project.data.matter || {};
-  const front = 1 + MATTER.filter((k) => matter[k] && String(matter[k]).trim()).length;
+  const front = 1 + MATTER.filter(matterFilled).length;
   const layoutFor = (inner) => ({ pageW, pageH, top: 17, bottom: 19, outer: 13, inner, mirror: true, lineHeight: line, justify: true, pageNumbers: true, chapterDrop: true });
   const pagesWith = (inner) => {
     const L = layoutFor(inner);
@@ -71,7 +70,7 @@ export async function exportPage({ el, pid }) {
   if (!PRESETS.includes(o.preset)) o.preset = 'custom';
   // Las páginas preliminares y finales, la foto y los datos de contacto se editan en «Libro».
   const matter = store.project.data.matter || {};
-  const hasMatter = MATTER.some((key) => matter[key] && String(matter[key]).trim()) || !!matter.photo;
+  const hasMatter = MATTER.some(matterFilled) || !!matter.photo;
   const bookLink = (key) => h('a', { href: `#/p/${pid}/book?tab=pages` }, t(key));
   const body = h('div.narrow');
 

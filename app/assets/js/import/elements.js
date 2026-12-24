@@ -12,9 +12,12 @@ import { store } from '../store.js';
 import { htmlToText, textToHtml, sanitizeHtml, uid } from '../text.js';
 import { modal, btn, toast, errorText } from '../ui.js';
 import {
-  displayName, entityCode, entityLabel, locationDescendants, validIds, ENTITY_TYPES, CHARACTER_SECTIONS, questionsFor, visibleTraits,
-  allScenesOrdered, chapterNumbers, chapterLabel, sceneHas, sceneLocationIds, allRelations, RELATION_TYPES, STRAND_LEVELS, STRAND_KINDS, kindsFor, sceneField, locationsData,
+  displayName, entityCode, entityLabel, locationDescendants, ENTITY_TYPES, CHARACTER_SECTIONS, questionsFor, visibleTraits,
+  allScenesOrdered, chapterNumbers, chapterLabel, sceneHas, STRAND_LEVELS, STRAND_KINDS, kindsFor, sceneField,
 } from '../model.js';
+import { linksIn, linksPatch } from '../links.js';
+import { allRelations, RELATION_TYPES } from '../relations.js';
+import { setSections } from '../charactersheet.js';
 import { traitKey } from '../traits.js';
 import { splitAliases } from '../mentions.js';
 import { clean, plain, detectOrder, defaultOrder, parseDate, parseClock } from '../dateparse.js';
@@ -540,7 +543,7 @@ function planExtras(e, extra, type, unknown, shared) {
       seen.add(key);
       const same = store.list('event').filter((x) => plain(x.name) === plain(title));
       const existing = same.find((x) => (x.data.time || '') === time) || (same.length === 1 ? same[0] : null);
-      if (existing) { if (!e || !validIds(existing.data.targets).includes(e.id)) out.events.push({ existing }); continue; }
+      if (existing) { if (!e || !linksIn(existing, 'targets').includes(e.id)) out.events.push({ existing }); continue; }
       // Un evento nuevo que comparten varias fichas del archivo se crea una sola vez.
       if (!shared.events.has(key)) shared.events.set(key, { title, time, description: String((ev && ev.description) || '').trim(), entity: null });
       out.events.push({ slot: shared.events.get(key) });
@@ -637,7 +640,7 @@ function planExtras(e, extra, type, unknown, shared) {
 /** Aplica a la ficha `e` (ya creada o actualizada) lo calculado por planExtras. */
 async function applyExtras(e, ex) {
   if (ex.traits.length) await store.patchData(e.id, { traitsManual: [...(Array.isArray(e.data.traitsManual) ? e.data.traitsManual : []), ...ex.traits] });
-  if (ex.sections) await store.patchData(e.id, { sections: ex.sections, kind: 'main' });
+  if (ex.sections) await setSections(e, ex.sections);
   if (ex.answers.length) {
     // Una pregunta que el proyecto no tiene todavía se crea (son comunes a todas las fichas del tipo).
     const all = { ...(store.project.data.customQuestions || {}) };
@@ -654,18 +657,16 @@ async function applyExtras(e, ex) {
   for (const ev of ex.events) {
     const event = ev.existing || ev.slot.entity;
     if (!event) ev.slot.entity = await store.create('event', { name: ev.slot.title, data: { time: ev.slot.time, description: ev.slot.description, targets: [e.id] } });
-    else if (!validIds(event.data.targets).includes(e.id)) await store.patchData(event.id, { targets: [...validIds(event.data.targets), e.id] });
+    else if (!linksIn(event, 'targets').includes(e.id)) await store.patchData(event.id, linksPatch(event, 'targets', [...linksIn(event, 'targets'), e.id]));
   }
   const field = sceneField(e.type);
   for (const scene of ex.scenes) {
-    if (e.type === 'location') {
-      await store.patchData(scene.id, locationsData([...sceneLocationIds(scene), e.id]));
-    } else await store.patchData(scene.id, { [field]: [...validIds(scene.data[field]), e.id] });
+    await store.patchData(scene.id, linksPatch(scene, field, [...linksIn(scene, field), e.id]));
   }
   for (const r of ex.relations) {
     const [owner, target] = r.self ? [e, r.other] : [r.other, e];
-    const list = (Array.isArray(owner.data.relations) ? owner.data.relations : []).filter((x) => x && store.get(x.to));
-    await store.patchData(owner.id, { relations: [...list, { id: uid(), to: target.id, label: r.label, ...(r.both ? { both: true } : {}) }] });
+    const relation = { id: uid(), to: target.id, label: r.label, ...(r.both ? { both: true } : {}) };
+    await store.patchData(owner.id, linksPatch(owner, 'relations', [...linksIn(owner, 'relations'), relation]));
   }
   for (const img of ex.images) {
     const blob = await (await fetch(img.data)).blob();
@@ -794,13 +795,17 @@ export function planElementsImport(type, rows, ct, { target = null, bound = null
         }
         case 'members': {
           const { ids, missing } = resolve(text, characters);
-          if (!missing && ids.join() !== validIds(d.members).join()) set('members', ids);
+          if (missing) break;
+          if (!e) set('members', ids);
+          else if (ids.join() !== linksIn(e, 'members').join()) set('members', linksPatch(e, 'members', ids).members);
           break;
         }
         case 'links': {
           const { ids, missing } = resolve(text, linkable);
           // Si falta alguno de los enlazados, los enlaces se dejan como están.
-          if (!missing && (!e || ids.join() !== noteLinks(e).join())) { if (ids.length || e) set('links', ids); }
+          if (missing) break;
+          if (!e) { if (ids.length) set('links', ids); }
+          else if (ids.join() !== noteLinks(e).join()) set('links', linksPatch(e, 'links', ids).links);
           break;
         }
         case 'tags': {

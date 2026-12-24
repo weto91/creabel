@@ -11,9 +11,11 @@
 import { t, tn } from './i18n.js';
 import { store } from './store.js';
 import {
-  allScenesOrdered, displayName, validIds, sceneLocations, locationParent, locationAncestors, eventTargets, parentPairs,
-  allRelations, chapterNumbers,
+  allScenesOrdered, displayName, sceneLocations, locationParent, locationAncestors, eventTargets,
+  chapterNumbers,
 } from './model.js';
+import { linksIn } from './links.js';
+import { allRelations, parentPairs, relationSources } from './relations.js';
 import { scenePeople, sceneStates, secretReveals, sceneRef, READER } from './continuity.js';
 
 export const AUTO_KINDS = ['together', 'holders', 'secrets', 'events', 'places', 'strands', 'travel', 'groups', 'nest', 'kin'];
@@ -125,7 +127,7 @@ const BUILDERS = {
   strands(scenes, ref) {
     const g = collector();
     for (const scene of scenes) {
-      const strands = validIds(scene.data.strands).map((id) => store.get(id));
+      const strands = linksIn(scene, 'strands').map((id) => store.get(id));
       for (const c of scenePeople(scene)) for (const s of strands) g.link(g.node(c), g.node(s), { note: ref(scene) });
     }
     return g.done((e) => tn('count.scenes', e.weight));
@@ -158,7 +160,7 @@ const BUILDERS = {
   /** 8. Cada grupo con sus miembros. */
   groups() {
     const g = collector();
-    for (const group of store.list('group')) for (const id of validIds(group.data.members)) g.link(g.node(store.get(id)), g.node(group), { directed: true });
+    for (const group of store.list('group')) for (const id of linksIn(group, 'members')) g.link(g.node(store.get(id)), g.node(group), { directed: true });
     return g.done(() => t('auto.member'));
   },
 
@@ -193,7 +195,7 @@ const BUILDERS = {
       const edge = g.link(keyOf(a), keyOf(b), { directed: !e.both, tag: 'given:' + (e.label || t('mindmap.noLabel')) });
       if (!edge) continue;
       edge.both = !!e.both;
-      edge.notes.push(...e.maps.map((m) => displayName(m)), ...(e.sheets || []).map((s) => t('rel.sheetOf', { name: displayName(s) })));
+      edge.notes.push(...relationSources(e).map((s) => s.label));
       if (a.entity && b.entity) noted.set(pairKey(a.entity, b.entity), [...(noted.get(pairKey(a.entity, b.entity)) || []), plainLabel(e.label)]);
     }
     const parents = parentPairs();
@@ -222,12 +224,18 @@ export function buildAutoRelations() {
   return out;
 }
 
-/** Las relaciones dibujadas a mano en los mapas, con la misma forma que las automáticas. */
+/**
+ * Las relaciones apuntadas (en las fichas y en los mapas), con la misma forma que las automáticas.
+ * Cada una lleva además en `sources` los sitios en los que está.
+ */
 export function manualRelations() {
   const { nodes, edges } = allRelations();
   return {
     nodes: nodes.map((n) => ({ key: n.key, entity: n.entity, label: n.label, type: n.entity ? n.entity.type : 'text' })),
-    edges: edges.map((e) => ({ a: e.a, b: e.b, weight: 1, notes: [...e.maps.map((m) => displayName(m)), ...(e.sheets || []).map((s) => t('rel.sheetOf', { name: displayName(s) }))], directed: !e.both, both: !!e.both, label: e.label || t('mindmap.noLabel') })),
+    edges: edges.map((e) => {
+      const sources = relationSources(e);
+      return { a: e.a, b: e.b, weight: 1, notes: sources.map((s) => s.label), sources, directed: !e.both, both: e.both, label: e.label || t('mindmap.noLabel') };
+    }),
   };
 }
 

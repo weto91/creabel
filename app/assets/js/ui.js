@@ -59,16 +59,23 @@ export function toast(message, type = 'info', ms = 3800) {
 // ---------- Diálogos ----------
 
 const modalStack = [];
+let listening = false;
 
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && modalStack.length) {
-    e.preventDefault();
-    e.stopPropagation();
-    modalStack[modalStack.length - 1].close();
-  }
-}, true);
+/** Escape cierra el diálogo de encima. Se escucha desde que se abre el primero. */
+function listenEscape() {
+  if (listening) return;
+  listening = true;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modalStack.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      modalStack[modalStack.length - 1].close();
+    }
+  }, true);
+}
 
 export function modal({ title, body, actions = [], wide = false, onClose } = {}) {
+  listenEscape();
   let closed = false;
   const overlay = h('div.modal-overlay');
   // Lo que tenía el foco al abrir (normalmente el botón que abre el diálogo): al cerrar vuelve a él.

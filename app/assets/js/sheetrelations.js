@@ -5,22 +5,19 @@
 // va una sola vez, en la unión entre ambas.
 //
 // Es una sola lista, esté la relación donde esté: apuntada en esta ficha, en la del otro o
-// dibujada en un mapa (model.relationPairs las reúne). Al cambiarla o quitarla desde aquí se
-// pone al día en todos esos sitios: queda una anotación en esta ficha
-// (data.relations: [{ id, to, label, mine, both }]) y las flechas de los mapas que unen a los
-// dos toman el mismo rótulo. Cuentan igual en la pestaña «Relaciones», en las relaciones
-// automáticas y en las comprobaciones de Continuidad (padres e hijos).
+// dibujada en un mapa. Al cambiarla o quitarla desde aquí se pone al día en todos esos sitios
+// (relations.js se ocupa de las dos cosas).
 import { h, clear, icon } from './dom.js';
 import { t, tr } from './i18n.js';
 import { api } from './api.js';
 import { store } from './store.js';
 import { uid } from './text.js';
 import { btn, addBtn, modal, pickDialog, confirmDialog, toast, errorText } from './ui.js';
-import { displayName, entityHref, relationPairs, sheetRelations, RELATION_TYPES, ENTITY_TYPES, customType, kindGroup } from './model.js';
+import { displayName, entityHref, ENTITY_TYPES, customType, kindGroup } from './model.js';
+import { allRelations, relationPairs, relate, RELATION_TYPES } from './relations.js';
 import { pickItem, profileImage, codeTag } from './components.js';
 
 const typeIcon = (e) => (!e ? 'note' : e.type === 'custom' ? (customType(e) || {}).icon || 'grid' : (ENTITY_TYPES[e.type] || {}).icon || 'note');
-const rawRelations = (e) => (Array.isArray(e.data.relations) ? e.data.relations : []).filter((r) => r && store.get(r.to));
 
 /** La foto del elemento (o el icono de su tipo). */
 function thumb(e) {
@@ -28,12 +25,8 @@ function thumb(e) {
   return img ? h('img.pick-thumb', { src: api.imageUrl(img), alt: '', loading: 'lazy' }) : h('span.pick-thumb.placeholder', icon(typeIcon(e), 16));
 }
 
-/** Rótulos ya usados en las fichas del proyecto (para proponerlos al escribir). */
-function usedLabels() {
-  const out = new Set();
-  for (const type of RELATION_TYPES) for (const e of store.list(type)) for (const r of sheetRelations(e)) for (const label of [r.label, r.mine]) if (label) out.add(label);
-  return [...out];
-}
+/** Rótulos ya usados en el proyecto (para proponerlos al escribir). */
+const usedLabels = () => allRelations().edges.map((e) => e.label).filter(Boolean);
 
 /** Elige el otro elemento entre los que aún no tienen relación con este. Devuelve su ficha o null. */
 async function pickOther(entity) {
@@ -102,40 +95,6 @@ function pairDialog(entity, other, value = { mine: '', theirs: '' }, editing = f
   });
 }
 
-/** Las flechas de un mapa que unen a `entity` con `other`: se cambian con `change(flecha, sale)` (null = quitarla). */
-async function patchMapEdges(map, entity, other, change) {
-  const nodes = Array.isArray(map.data.nodes) ? map.data.nodes : [];
-  const idsOf = (e) => new Set(nodes.filter((n) => n.ref === e.id).map((n) => n.id));
-  const [mine, theirs] = [idsOf(entity), idsOf(other)];
-  const edges = [];
-  for (const e of Array.isArray(map.data.edges) ? map.data.edges : []) {
-    const out = mine.has(e.from) && theirs.has(e.to);
-    const next = out || (theirs.has(e.from) && mine.has(e.to)) ? change(e, out) : e;
-    if (next) edges.push(next);
-  }
-  await store.patchData(map.id, { edges });
-}
-
-/**
- * Deja la relación entre `entity` y `other` como se ha escrito, esté donde estuviera: una sola
- * anotación en la ficha de `entity` (ninguna en la del otro) y, en los mapas que los unen, el
- * mismo rótulo en sus flechas. Con `mine` y `theirs` vacíos, la quita de todas partes.
- */
-async function writePair(entity, other, pair, mine, theirs) {
-  const one = !mine || !theirs ? mine || theirs : '';
-  const record = !mine && !theirs ? null : one ? { id: uid(), to: other.id, label: one, both: true } : { id: uid(), to: other.id, label: theirs, mine };
-  // En esta ficha, en el sitio en el que estaba (o al final si es nueva).
-  const own = rawRelations(entity);
-  const at = own.findIndex((r) => r.to === other.id);
-  const rest = own.filter((r) => r.to !== other.id);
-  if (record) rest.splice(at < 0 ? rest.length : Math.min(at, rest.length), 0, record);
-  await store.patchData(entity.id, { relations: rest });
-  if (rawRelations(other).some((r) => r.to === entity.id)) await store.patchData(other.id, { relations: rawRelations(other).filter((r) => r.to !== entity.id) });
-  for (const map of new Set(((pair && pair.edges) || []).map((x) => x.map))) {
-    await patchMapEdges(map, entity, other, (e, out) => (!record ? null : one ? { ...e, label: one, both: true } : { ...e, label: out ? mine : theirs, both: false }));
-  }
-}
-
 /** El panel de la ficha. `onChange` avisa cuando se añade, cambia o quita una relación. */
 export function relationsPanel(entity, { onChange } = {}) {
   const wrap = h('section.panel.rel-panel');
@@ -148,7 +107,7 @@ export function relationsPanel(entity, { onChange } = {}) {
     const other = await pickOther(entity);
     if (!other) return;
     const value = await pairDialog(entity, other);
-    if (value) await run(() => writePair(entity, other, null, value.mine, value.theirs));
+    if (value) await run(() => relate(entity, other, value));
   };
   const edit = async (p) => {
     // Lo que hay ahora: lo de cada uno y, si además hay algo recíproco, en los dos.
@@ -156,13 +115,13 @@ export function relationsPanel(entity, { onChange } = {}) {
     const now = p.mine.length || p.theirs.length ? { mine: join(p.mine), theirs: join(p.theirs) } : { mine: p.both.join(', '), theirs: '' };
     const value = await pairDialog(entity, p.other, now, true);
     if (!value || (value.mine === now.mine && value.theirs === now.theirs)) return;
-    await run(() => writePair(entity, p.other, p, value.mine, value.theirs));
+    await run(() => relate(entity, p.other, value));
   };
   const remove = async (p) => {
-    const maps = [...new Set(p.edges.map((x) => displayName(x.map)))];
+    const maps = p.maps.map((x) => displayName(x));
     const message = t('rel.removeConfirm', { a: displayName(entity), b: p.name }) + (maps.length ? ' ' + t('rel.removeMaps', { maps: maps.map((x) => `«${x}»`).join(', ') }) : '');
     if (!(await confirmDialog(message, { danger: true, confirmLabel: t('common.remove') }))) return;
-    await run(() => writePair(entity, p.other, p, '', ''));
+    await run(() => relate(entity, p.other, {}));
   };
 
   // Una ficha de la pareja, como las tarjetas de las listas: foto, nombre, identificador y,
@@ -191,7 +150,7 @@ export function relationsPanel(entity, { onChange } = {}) {
       const tools = p.other
         ? [btn('', { icon: 'edit', small: true, kind: 'ghost', title: t('common.edit'), onClick: () => edit(p) }),
           btn('', { icon: 'x', small: true, kind: 'ghost', title: t('common.remove'), onClick: () => remove(p) })]
-        : [btn('', { icon: 'share', small: true, kind: 'ghost', title: t('rel.inMap', { name: displayName(p.edges[0].map) }), href: entityHref(p.edges[0].map) })];
+        : [btn('', { icon: 'share', small: true, kind: 'ghost', title: t('rel.inMap', { name: displayName(p.maps[0]) }), href: entityHref(p.maps[0]) })];
       // Entre las dos fichas, la unión: en ella va lo que son los dos, si la relación es
       // recíproca, y los botones para cambiarla o quitarla.
       const tie = h('div', { class: 'rel-tie' + (p.both.length ? ' is-mutual' : '') },

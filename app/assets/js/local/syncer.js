@@ -12,6 +12,9 @@
 //    escribe; a partir de ahí se sincronizan cuando están en la misma red (o por una VPN);
 //  - en el propio PC, la carpeta que comparte con los dispositivos emparejados.
 import { isApp, isDesktopApp, isAndroid, tauri, invoke } from '../platform.js';
+import { needPermission } from '../permissions.js';
+import { openServer } from '../webdavserver.js';
+import { reachable, localNetworkAllowed, whyUnreachable, localIp } from './network.js';
 import { localEngine } from '../api.js';
 import { store } from '../store.js';
 import { syncProject, remoteProjects, remoteProjectIds } from './sync.js';
@@ -71,83 +74,7 @@ export const syncStatus = () => ({ ...status, results: { ...status.results }, er
 export function onSyncStatus(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function emit() { for (const fn of listeners) { try { fn(syncStatus()); } catch (err) { console.error(err); } } }
 
-// ---------- Android: permiso de red local ----------
-// Desde Android 17, sin este permiso Android bloquea sin avisar las conexiones con la red de
-// casa (el PC emparejado, un NAS): se quedan sin respuesta. Lo pide la actividad nativa
-// (src-tauri/android/MainActivity.kt) a través de window.CreabelAndroid.
-
-const androidBridge = () => (typeof window !== 'undefined' && window.CreabelAndroid) || null;
-
-/**
- * 'granted' (o no hace falta: Windows, Android 16 o anterior), 'prompt' (aún no se ha
- * preguntado), 'prompt-with-rationale' (se dijo que no una vez) o 'denied' (para siempre).
- */
-export function localNetworkState() {
-  const b = androidBridge();
-  if (!isAndroid || !b || typeof b.localNetworkState !== 'function') return 'granted';
-  try { return String(b.localNetworkState() || 'granted'); } catch (err) { return 'granted'; }
-}
-
-/** Enseña el aviso de Android y espera la respuesta. Devuelve el estado nuevo. */
-export function requestLocalNetwork() {
-  const b = androidBridge();
-  if (!b || typeof b.requestLocalNetwork !== 'function') return Promise.resolve('granted');
-  return new Promise((resolve) => {
-    let done = false;
-    let ticks = 0;
-    const finish = (state) => {
-      if (done) return;
-      done = true;
-      window.removeEventListener('creabel:local-network', onEvent);
-      clearInterval(timer);
-      resolve(state);
-    };
-    const onEvent = (e) => finish(String((e && e.detail) || localNetworkState()));
-    window.addEventListener('creabel:local-network', onEvent);
-    // Por si la respuesta no llegara a la página: se mira cada segundo (dos minutos como mucho).
-    const timer = setInterval(() => {
-      ticks += 1;
-      const s = localNetworkState();
-      if (s === 'granted' || ticks > 120) finish(s);
-    }, 1000);
-    try { b.requestLocalNetwork(); } catch (err) { finish(localNetworkState()); }
-  });
-}
-
-/** Abre los ajustes de Creabel en Android (para dar a mano un permiso denegado para siempre). */
-export function openAndroidSettings() {
-  const b = androidBridge();
-  if (b && typeof b.openAppSettings === 'function') b.openAppSettings();
-}
-
-/** ¿Es una dirección de la red de casa? (IPv4 privada o de enlace local, o un nombre .local) */
-function isLocalHost(host) {
-  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
-  if (h.endsWith('.local')) return true;
-  const o = h.split('.').map(Number);
-  if (o.length !== 4 || o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  return o[0] === 10 || (o[0] === 192 && o[1] === 168) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 169 && o[1] === 254);
-}
-
-const hostOf = (url) => { try { return new URL(url).hostname; } catch (err) { return ''; } };
-
-/** ¿Este destino va por la red de casa? (un equipo emparejado o un WebDAV con dirección local) */
-export function usesLocalNetwork(cfg = syncConfig()) {
-  return cfg.peers.length > 0 || (cfg.webdav.enabled && isLocalHost(hostOf(cfg.webdav.url)));
-}
-
-/** Si falla la red en Android sin el permiso de red local, el error lo dice. */
-export function explainNetwork(err) {
-  if (err && err.code === 'sync_network' && localNetworkState() !== 'granted') err.code = 'sync_local_network';
-  return err;
-}
-
 // ---------- Destinos ----------
-
-const httpFetch = () => {
-  const T = tauri();
-  return T && T.http && T.http.fetch ? T.http.fetch : null;
-};
 
 /**
  * La huella del código de emparejamiento con la que el móvil pregunta por el PC en la red (ver
@@ -166,7 +93,7 @@ async function discover(peer) {
 }
 
 /** La conexión con un equipo emparejado en una de sus direcciones. */
-const connectTo = (host, peer) => webdavTransport({ url: `http://${host}:${Number(peer.port) || HUB_PORT}`, secret: peer.token, root: '', fetchImpl: httpFetch() });
+const connectTo = (host, peer) => webdavTransport({ url: `http://${host}:${Number(peer.port) || HUB_PORT}`, secret: peer.token, root: '' });
 
 /** ¿Es el equipo emparejado el que está en esa dirección? (Lo demuestra al saludarle: ver hubauth.js.) */
 async function isPeer(host, peer) {
@@ -193,16 +120,11 @@ async function relocate(peer) {
   return { found, moved };
 }
 
-/** La dirección de este dispositivo en su red ('' si no se sabe). */
-export async function localIp() {
-  try { return String((await invoke('local_ip')) || ''); } catch (err) { return ''; }
-}
-
 /**
  * Un equipo emparejado: prueba sus direcciones por orden y se queda con la que responda. Si no
  * responde ninguna, lo busca en la red (una vez) y lo vuelve a intentar con la dirección nueva.
  */
-function peerTransport(peer) {
+function peerTransport(peer, { ask = false } = {}) {
   let current = 0;
   let relocated = false;
   // Una conexión por dirección: la primera petición a cada una la abre y las demás la aprovechan.
@@ -242,7 +164,7 @@ function peerTransport(peer) {
       return attempt(method, args);
     }
   };
-  return { list: tries('list'), get: tries('get'), put: tries('put'), del: tries('del'), check: tries('check') };
+  return reachable({ list: tries('list'), get: tries('get'), put: tries('put'), del: tries('del'), check: tries('check') }, { local: true, ask });
 }
 
 /**
@@ -252,7 +174,7 @@ function peerTransport(peer) {
 export function syncTargets(cfg = syncConfig()) {
   const out = [];
   if (cfg.webdav.enabled && cfg.webdav.url) {
-    out.push({ key: 'webdav', label: cfg.webdav.url, make: () => webdavTransport({ ...cfg.webdav, fetchImpl: httpFetch() }) });
+    out.push({ key: 'webdav', label: cfg.webdav.url, make: () => openServer(cfg.webdav) });
   }
   for (const peer of cfg.peers) out.push({ key: 'peer:' + peer.id, label: peer.name || peer.hosts.join(', '), make: () => peerTransport(peer) });
   if (isDesktopApp && cfg.hub.enabled) out.push({ key: 'hub', label: 'hub', make: () => folderTransport('hub') });
@@ -260,41 +182,23 @@ export function syncTargets(cfg = syncConfig()) {
 }
 
 /** Comprueba un servidor WebDAV (sin guardarlo). Lanza un error si no se puede usar. */
-export const checkWebdav = (settings) => webdavTransport({ ...settings, fetchImpl: httpFetch() }).check();
+export const checkWebdav = (settings) => openServer(settings, { ask: true }).check();
 
 export const saveWebdav = (settings) => saveSyncConfig({ webdav: { ...settings, enabled: true } });
 
 export const disconnectWebdav = () => saveSyncConfig({ webdav: { ...syncConfig().webdav, enabled: false, url: '', user: '', password: '' } });
-
-/** ¿Va este servidor por la red de casa? */
-export const isLocalServer = (url) => isLocalHost(hostOf(url));
-
-/**
- * Por qué no se puede abrir una conexión con un equipo (lo dice la parte nativa, net.rs):
- * 'refused' (está en la red, pero nada escucha), 'timeout' (no contesta: cortafuegos u otra red),
- * 'unreachable' (esa dirección no está en esta red) u 'other'. null si conecta o no se sabe.
- */
-async function tcpReason(host, port) {
-  let r;
-  try { r = await invoke('tcp_probe', { host, port }); } catch (err) { return null; }
-  if (!r || r.ok) return null;
-  const kind = String(r.kind || '');
-  if (kind === 'ConnectionRefused') return { reason: 'refused', message: r.message };
-  if (kind === 'TimedOut' || kind === 'WouldBlock') return { reason: 'timeout', message: r.message };
-  if (/Unreachable|AddrNotAvailable|NetworkDown/.test(kind)) return { reason: 'unreachable', message: r.message };
-  return { reason: 'other', message: r.message || kind };
-}
 
 /**
  * Diagnóstico de un equipo emparejado: prueba cada una de sus direcciones por separado y, si no
  * responde ninguna, lo busca en la red (y guarda la dirección nueva si la tiene).
  * Devuelve { results: [{ host, ok, projects, reason, code, detail, found }], localIp, searched }.
  * found: la dirección se ha encontrado preguntando a la red. searched: se ha buscado en la red.
+ * Con `ask` falso no pide el permiso de red (se acaba de pedir).
  */
-export async function probePeer(peer) {
+export async function probePeer(peer, { ask = true } = {}) {
   const port = Number(peer.port) || HUB_PORT;
   const probeHost = async (host) => {
-    const tcp = await tcpReason(host, port);
+    const tcp = await whyUnreachable(host, port);
     if (tcp) return { host, ok: false, reason: tcp.reason, code: 'sync_network', detail: tcp.message };
     try {
       const shared = await remoteProjects(connectTo(host, peer));
@@ -304,7 +208,8 @@ export async function probePeer(peer) {
     }
   };
   // Sin el permiso de red local (Android 17), Android no deja ni intentarlo.
-  if (localNetworkState() !== 'granted') {
+  if (ask) await needPermission('localNetwork');
+  if (!localNetworkAllowed()) {
     return { results: (peer.hosts || []).map((host) => ({ host, ok: false, reason: 'permission', code: 'sync_local_network', detail: '' })), localIp: '', searched: false };
   }
   const results = [];
@@ -323,56 +228,6 @@ export async function probePeer(peer) {
     }
   }
   return { results, localIp: await localIp(), searched };
-}
-
-/**
- * En Windows: las redes a las que está conectado el equipo y su tipo:
- * [{ name, alias, category: 'public' | 'private' | 'domain' | '' }]. Vacío si no se sabe.
- */
-export async function networkProfiles() {
-  if (!isDesktopApp) return [];
-  try {
-    const raw = await invoke('network_profiles');
-    const data = raw ? JSON.parse(raw) : [];
-    const list = Array.isArray(data) ? data : [data];
-    const kind = (c) => {
-      const v = String(c == null ? '' : c);
-      if (v === 'Public' || v === '0') return 'public';
-      if (v === 'Private' || v === '1') return 'private';
-      if (v === 'DomainAuthenticated' || v === '2') return 'domain';
-      return '';
-    };
-    return list.filter(Boolean).map((n) => ({ name: String(n.name || n.Name || ''), alias: String(n.alias || n.InterfaceAlias || ''), category: kind(n.category != null ? n.category : n.NetworkCategory) }));
-  } catch (err) {
-    console.warn('Creabel: redes de Windows', err);
-    return [];
-  }
-}
-
-/**
- * En Windows: ¿bloquea el cortafuegos a Creabel en alguna de las redes conectadas?
- * { checked: si se ha podido saber, blocked: [{ name, alias, category: 'public'|'private'|'domain' }] }.
- */
-export async function firewallStatus() {
-  if (!isDesktopApp) return { checked: false, blocked: [] };
-  try {
-    const data = JSON.parse((await invoke('firewall_status')) || '{}');
-    const kind = (c) => ({ Public: 'public', Private: 'private', DomainAuthenticated: 'domain' }[String(c)] || '');
-    const list = Array.isArray(data.blocked) ? data.blocked : data.blocked ? [data.blocked] : [];
-    return { checked: !!data.checked, blocked: list.map((n) => ({ name: String(n.name || ''), alias: String(n.alias || ''), category: kind(n.category) })) };
-  } catch (err) {
-    console.warn('Creabel: cortafuegos', err);
-    return { checked: false, blocked: [] };
-  }
-}
-
-/**
- * En Windows: deja a Creabel recibir conexiones de los otros dispositivos (Windows pide permiso
- * de administrador una vez). `publicToo`: también en redes públicas. `makePrivate`: redes
- * (InterfaceAlias) que marcar como privadas. Devuelve 'ok', 'cancelled' o 'failed'.
- */
-export async function allowInFirewall({ publicToo = false, makePrivate = [] } = {}) {
-  return String(await invoke('firewall_allow', { public: !!publicToo, privateAliases: makePrivate }));
 }
 
 /**
@@ -443,7 +298,7 @@ async function runSync({ target: only = null } = {}) {
           // Si lo que falla es el destino no hay nada más que hacer con él; si es este proyecto,
           // los demás se sincronizan igual y al final se dice cuáles no.
           if (err && err.code === 'sync_auth') throw err;
-          if (err && err.code !== 'sync_http') await remoteProjectIds(transport);
+          if (!(err && err.status)) await remoteProjectIds(transport);
           console.warn('Creabel: sincronización del proyecto', pid, err);
           failed.push({ pid, err });
         }
@@ -458,7 +313,6 @@ async function runSync({ target: only = null } = {}) {
       }
     } catch (err) {
       console.warn('Creabel: sincronización con', target.key, err);
-      explainNetwork(err);
       status.errors[target.key] = { at: new Date().toISOString(), code: err.code || '', message: String(err.message || err), detail: err.detail || '', projects: err.projects || [] };
     }
   }
@@ -569,9 +423,8 @@ export function typedPairing({ address, code, name }) {
 export async function connectPeer(candidate) {
   let reached = true;
   try {
-    await peerTransport(candidate).check();
+    await peerTransport(candidate, { ask: true }).check();
   } catch (err) {
-    explainNetwork(err);
     if (err.code !== 'sync_network' && err.code !== 'sync_local_network') throw err;
     reached = false;
   }
@@ -585,25 +438,9 @@ export async function removePeer(id) {
   await saveSyncConfig({ peers: cfg.peers.filter((p) => p.id !== id) });
 }
 
-// En Android la cámara necesita permiso, y el escáner no lo pide por su cuenta: falla si no lo
-// tiene. Estados: 'granted', 'denied', 'prompt' (aún no se ha preguntado), 'prompt-with-rationale'
-// (se dijo que no una vez: conviene explicar para qué antes de volver a preguntar) o 'unknown'.
-const cameraState = (r) => String((r && typeof r === 'object' ? r.camera : r) || 'prompt');
-
-export async function cameraPermission() {
-  try { return cameraState(await invoke('plugin:barcode-scanner|check_permissions')); } catch (err) { return 'unknown'; }
-}
-
-/** Pide el permiso de la cámara (Android enseña su aviso). Devuelve el estado resultante. */
-export async function requestCameraPermission() {
-  try { return cameraState(await invoke('plugin:barcode-scanner|request_permissions')); } catch (err) { return 'denied'; }
-}
-
-/** Abre los ajustes de Creabel en Android (para dar el permiso a mano si se denegó para siempre). */
-export const openAppSettings = () => invoke('plugin:barcode-scanner|open_app_settings');
-
-/** En Android: escanea el QR con la cámara. Devuelve el texto leído o null (también si se cancela). */
+/** En Android: escanea el QR con la cámara. Devuelve el texto leído, o null si se cancela o no hay permiso. */
 export async function scanCode() {
+  if (!(await needPermission('camera'))) return null;
   const T = tauri();
   const scanner = T && T.barcodeScanner;
   let result;

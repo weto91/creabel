@@ -19,43 +19,24 @@ import { isDesktopApp, isAndroid } from '../platform.js';
 import { localEngine } from '../api.js';
 import {
   syncConfig, saveSyncConfig, syncStatus, onSyncStatus, syncNow, localProjects,
-  checkWebdav, saveWebdav, disconnectWebdav, isLocalServer, setHub, renewHubCode, pairingInfo, parsePairing, typedPairing, connectPeer, removePeer, scanCode, HUB_PORT,
-  probePeer, probeHub, networkProfiles, firewallStatus, allowInFirewall, cameraPermission, requestCameraPermission, openAppSettings,
-  localNetworkState, requestLocalNetwork, openAndroidSettings,
+  checkWebdav, saveWebdav, disconnectWebdav, setHub, renewHubCode, pairingInfo, parsePairing, typedPairing, connectPeer, removePeer, scanCode, HUB_PORT,
+  probePeer, probeHub,
 } from '../local/syncer.js';
+import { localNetworkAllowed, networkErrorText, networkProfiles, firewallStatus, allowInFirewall } from '../local/network.js';
+import { needPermission } from '../permissions.js';
+import { serverFields } from '../webdavserver.js';
 
 /** Texto de un error de sincronización. */
 export function syncErrorText(err) {
   // Si el fallo es de algunos proyectos (los demás se han sincronizado), se dice de cuáles.
   if (err && err.projects && err.projects.length) return `${err.projects.join(', ')}: ${syncErrorText({ ...err, message: err.message, projects: [] })}`;
   const code = err && err.code;
-  if (code === 'sync_auth') return t('sync.error.auth');
-  if (code === 'sync_local_network') return t('sync.error.localNetwork');
-  if (code === 'sync_network') return t('sync.error.network') + (err.detail ? ' ' + t('sync.error.detail', { detail: err.detail }) : '');
-  if (code === 'sync_old_peer') return t('sync.error.oldPeer');
-  if (code === 'sync_unavailable') return t('sync.error.unavailable');
   if (code === 'hub') return t('sync.error.hub', { message: err.message || '' });
-  return t('sync.error.other', { message: (err && err.message) || errorText(err) });
+  return networkErrorText(err) || t('sync.error.other', { message: (err && err.message) || errorText(err) });
 }
 
 const stamp = (iso) => (iso ? formatTimestamp(iso.slice(0, 19).replace('T', ' ')) : '');
 const hostOfUrl = (url) => { try { return new URL(url).hostname; } catch (err) { return ''; } };
-
-/**
- * En Android 17: el permiso de red local, pedido al usarla. Si nunca se ha preguntado, sale
- * directamente el aviso de Android; si se dijo que no una vez, antes se explica para qué; si
- * está denegado para siempre, se ofrece abrir los ajustes. Devuelve si se puede usar la red.
- */
-export async function needLocalNetwork() {
-  let state = localNetworkState();
-  if (state === 'granted') return true;
-  if (state === 'prompt-with-rationale' && !(await confirmDialog(t('sync.lanWhy'), { title: t('sync.lanTitle'), confirmLabel: t('sync.cameraContinue') }))) return false;
-  // También si estaba denegado: Android puede volver a preguntar (y, si no, responde enseguida).
-  state = await requestLocalNetwork();
-  if (state === 'granted') return true;
-  if (await confirmDialog(t('sync.lanDenied'), { title: t('sync.lanTitle'), confirmLabel: t('sync.openSettings') })) openAndroidSettings();
-  return false;
-}
 
 /** Qué pasa con una dirección de un equipo emparejado (resultado de probePeer). */
 function probeText(r) {
@@ -159,14 +140,13 @@ export function syncSection({ query = {} }) {
 
   // «Probar» un equipo emparejado, en un diálogo.
   const probeDialog = async (peer, intro) => {
-    await needLocalNetwork();
     const list = h('ul.sync-probe', h('li.muted', t('sync.probing')));
     const m = modal({
       title: t('sync.probeTitle', { name: peer.name }),
       body: [intro ? h('p.modal-text', intro) : null, list],
       actions: [btn(t('common.close'), { kind: 'primary', onClick: () => m.close() })],
     });
-    const result = await probePeer(peer);
+    const result = await probePeer(peer, { ask: !intro });
     clear(list);
     for (const line of probeLines(result, peer)) list.append(h('li', { class: line.ok ? 'is-ok' : 'is-error' }, line.text));
     if (tab === 'connections') drawBody();
@@ -186,8 +166,6 @@ export function syncSection({ query = {} }) {
   };
 
   const pair = async (peer) => {
-    // Android 17: sin el permiso de red local no se puede llegar al equipo.
-    await needLocalNetwork();
     toast(t('sync.pairing', { name: peer.name }), 'info', 3000);
     let out;
     try {
@@ -205,15 +183,6 @@ export function syncSection({ query = {} }) {
     await afterConnect(out.key, out.peer.name);
   };
   const scan = () => guard(async () => {
-    // Primero el permiso de la cámara: Android pregunta con su aviso; si se dijo que no una vez,
-    // antes se explica para qué; si se denegó para siempre, se ofrece abrir los ajustes.
-    let state = await cameraPermission();
-    if (state === 'prompt-with-rationale' && !(await confirmDialog(t('sync.cameraWhy'), { title: t('sync.cameraTitle'), confirmLabel: t('sync.cameraContinue') }))) return;
-    if (state !== 'granted' && state !== 'unknown') state = await requestCameraPermission();
-    if (state !== 'granted' && state !== 'unknown') {
-      if (await confirmDialog(t('sync.cameraDenied'), { title: t('sync.cameraTitle'), confirmLabel: t('sync.openSettings') })) await openAppSettings();
-      return;
-    }
     const text = await scanCode();
     if (!text) return;
     const peer = parsePairing(text);
@@ -224,20 +193,10 @@ export function syncSection({ query = {} }) {
   function connectTab() {
     const w = syncConfig().webdav;
     // Servidor WebDAV
-    const url = input(w.url, { type: 'url', placeholder: 'https://servidor.ejemplo:5006/webdav', autocomplete: 'off', spellcheck: 'false' });
-    const user = input(w.user, { autocomplete: 'off', spellcheck: 'false' });
-    const password = input(w.password, { type: 'password', autocomplete: 'new-password' });
-    const root = input(w.root || 'creabel', { spellcheck: 'false' });
-    const insecure = h('input', { type: 'checkbox' });
-    insecure.checked = !!w.insecure;
-    const warn = h('p.notice.small', t('sync.insecureWarn'));
-    const showWarn = () => { warn.hidden = !insecure.checked; };
-    insecure.addEventListener('change', showWarn);
-    showWarn();
+    const server = serverFields({ ...w, root: w.root || 'creabel' });
     const connectWebdav = () => guard(async () => {
-      const settings = { url: url.value.trim(), user: user.value.trim(), password: password.value, root: root.value.trim().replace(/^\/+|\/+$/g, ''), insecure: insecure.checked };
-      if (!settings.url) { toast(t('sync.urlMissing'), 'error'); url.focus(); return; }
-      if (isLocalServer(settings.url)) await needLocalNetwork();
+      const settings = server.read();
+      if (!settings) return;
       try {
         await checkWebdav(settings);
       } catch (err) {
@@ -262,12 +221,7 @@ export function syncSection({ query = {} }) {
 
     return [
       box('server', t('sync.webdav'), t('sync.help.webdav'),
-        row(t('sync.url'), url),
-        row(t('sync.user'), user),
-        row(t('sync.password'), password),
-        row(t('sync.root'), root),
-        h('label.form-check', insecure, h('span', t('sync.insecure'))),
-        warn,
+        ...server.nodes,
         h('div.btn-row', btn(t('sync.connect'), { kind: 'primary', onClick: connectWebdav }))),
       box('monitor', t('sync.peerBox'), t(isAndroid ? 'sync.help.peerAndroid' : 'sync.help.peer'),
         isAndroid ? h('div.btn-row', btn(t('sync.add.scan'), { icon: 'qr', kind: 'primary', onClick: scan })) : null,
@@ -294,7 +248,6 @@ export function syncSection({ query = {} }) {
     const cfg = syncConfig();
     const s = syncStatus();
     const names = localProjects().map((p) => p.name);
-    const lan = isAndroid ? localNetworkState() : 'granted';
     const card = ({ key, iconName, type, title, sub, actions }) => {
       const err = s.errors[key];
       return h('div.sync-card',
@@ -304,7 +257,7 @@ export function syncSection({ query = {} }) {
         !err && s.results[key] ? h('p.small', names.length ? t('sync.conn.projects', { list: names.join(', ') }) : t('sync.conn.noProjects')) : null,
         h('div.btn-row',
           err && err.code === 'sync_local_network'
-            ? btn(t('sync.lanGrant'), { small: true, kind: 'primary', onClick: () => guard(async () => { if (await needLocalNetwork()) await syncNow({ target: key }); }) })
+            ? btn(t('sync.lanGrant'), { small: true, kind: 'primary', onClick: () => guard(async () => { if (await needPermission('localNetwork')) await syncNow({ target: key }); }) })
             : btn(t('sync.syncOne'), { icon: 'sync', small: true, kind: 'primary', onClick: () => guard(async () => { await syncNow({ target: key }); }) }),
           ...actions));
     };
@@ -338,8 +291,8 @@ export function syncSection({ query = {} }) {
       }));
     }
     return [box('link', t('sync.tab.connections'), t('sync.help.connections'),
-      lan !== 'granted' && cfg.peers.length ? h('div.notice.small', t('sync.error.localNetwork'), ' ',
-        btn(t('sync.lanGrant'), { small: true, kind: 'primary', onClick: () => guard(async () => { if (await needLocalNetwork()) { drawBody(); await syncNow(); } }) })) : null,
+      !localNetworkAllowed() && cfg.peers.length ? h('div.notice.small', t('sync.error.localNetwork'), ' ',
+        btn(t('sync.lanGrant'), { small: true, kind: 'primary', onClick: () => guard(async () => { if (await needPermission('localNetwork')) { drawBody(); await syncNow(); } }) })) : null,
       cards.length
         ? h('div.sync-cards', cards)
         : h('div', h('p.muted', t('sync.noConnections')), h('div.btn-row', btn(t('sync.tab.connect'), { icon: 'plus', kind: 'primary', onClick: () => show('connect') }))))];

@@ -4,7 +4,7 @@ import { h, clear, icon } from '../dom.js';
 import { t, tn } from '../i18n.js';
 import { store } from '../store.js';
 import { api } from '../api.js';
-import { excerpt, htmlToText } from '../text.js';
+import { excerpt } from '../text.js';
 import { createEditor } from '../editor.js';
 import {
   btn, pageHeader, emptyState, statusDot, statusPicker, promptDialog, confirmDialog, pickDialog,
@@ -17,8 +17,10 @@ import { IO_TYPES } from '../export/elements.js';
 import { exportRelationsDialog } from '../export/relations.js';
 import {
   ENTITY_TYPES, displayName, entityHref, visibleTraits, characterSegments, STRAND_LEVELS, STRAND_KINDS, strandLevel, strandKind,
-  locationDetail, customType, customSummary, searchText, RELATION_TYPES, hasStatus, composeBody, joinTexts,
+  locationDetail, customType, customSummary, searchText, hasStatus,
 } from '../model.js';
+import { linksIn, linksPatch } from '../links.js';
+import { toMain } from '../charactersheet.js';
 import { relationsPanel } from '../sheetrelations.js';
 import { exportEntityDialog } from '../export/sheet.js';
 import { tasksPanel } from '../tasks.js';
@@ -30,7 +32,7 @@ function cardSub(e) {
     case 'character': return visibleTraits(e).slice(0, 4).join(' · ') || excerpt(e.body, 90);
     case 'location': return locationDetail(e);
     case 'custom': return customSummary(e) || excerpt(e.body, 90);
-    case 'group': return tn('count.members', (e.data.members || []).filter((id) => store.get(id)).length);
+    case 'group': return tn('count.members', linksIn(e, 'members').length);
     case 'mindmap': return tn('count.nodes', (e.data.nodes || []).length);
     default: return excerpt(e.body, 90);
   }
@@ -154,7 +156,7 @@ function membersPanel(group) {
   const wrap = h('section.panel');
   const draw = () => {
     clear(wrap);
-    const members = (group.data.members || []).map((id) => store.get(id)).filter(Boolean);
+    const members = linksIn(group, 'members').map((id) => store.get(id));
     wrap.append(h('div.panel-head', h('h3', t('group.members')), chooseBtn(async () => {
       const ids = await pickDialog({
         title: t('group.members'),
@@ -163,7 +165,7 @@ function membersPanel(group) {
         emptyText: t('character.none'),
       });
       if (!ids) return;
-      await store.patchData(group.id, { members: ids });
+      await store.patchData(group.id, linksPatch(group, 'members', ids));
       draw();
     }, members.length > 0)));
     wrap.append(members.length
@@ -215,14 +217,7 @@ export function entityDetailPage(type) {
       imp ? { ...imp.item, onClick: () => { editor.flush(); imp.item.onClick(); } } : null,
       type === 'character' ? { label: t('character.toMain'), icon: 'user', onClick: async () => {
         editor.flush();
-        const sections = { ...(e.data.sections || {}) };
-        // El texto va a «Datos personales», junto con lo que ya hubiera. Si es el que se compuso con
-        // las secciones al pasarlo a secundario y no se ha tocado, ya está en ellas.
-        if (htmlToText(e.body) && htmlToText(e.body) !== htmlToText(composeBody(e))) {
-          const personal = sections.personal || {};
-          sections.personal = { ...personal, mode: 'free', free: joinTexts(personal.free, e.body) };
-        }
-        await store.update(e.id, { body: '', data: { ...e.data, kind: 'main', sections } });
+        await toMain(e);
         refresh();
       } } : null,
       { label: t('common.delete'), icon: 'trash', danger: true, onClick: remove },
@@ -286,7 +281,7 @@ export function entityDetailPage(type) {
     if (traits) sideCol.append(traits.el);
     if (cfg.members) sideCol.append(membersPanel(e));
     // Relaciones con otros elementos, apuntadas aquí mismo («Padre: Marcos», «Casa natal: el faro»).
-    if (RELATION_TYPES.includes(type)) sideCol.append(relationsPanel(e));
+    if (cfg.relations) sideCol.append(relationsPanel(e));
     if (cfg.images) sideCol.append(imagesPanel(e));
     if (cfg.events && !eventsInMain) sideCol.append(eventsPanel(e));
     if (cfg.sceneField) sideCol.append(appearsPanel(e));

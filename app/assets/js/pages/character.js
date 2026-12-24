@@ -6,7 +6,8 @@ import { store } from '../store.js';
 import { uid, htmlToText } from '../text.js';
 import { createEditor } from '../editor.js';
 import { btn, addBtn, pageHeader, statusDot, statusPicker, promptDialog, confirmDialog, menuButton, notFound, titleInput, tabs, toast, errorText } from '../ui.js';
-import { CHARACTER_SECTIONS, characterStatus, displayName, questionsFor, characterSegments, composeBody, joinTexts } from '../model.js';
+import { CHARACTER_SECTIONS, displayName, questionsFor, characterSegments } from '../model.js';
+import { setSection, toSecondary } from '../charactersheet.js';
 import { imagesPanel, eventsPanel, appearsPanel, autosaveDelay, traitsPanel, aliasesField, roleField, titleWithCode, lifeDatesPanel } from '../components.js';
 import { entityDetailPage } from './entities.js';
 import { exportEntityDialog } from '../export/sheet.js';
@@ -34,12 +35,6 @@ export async function characterPage(ctx) {
   };
 
   const section = (key) => (c.data.sections || {})[key] || {};
-  const setSection = (key, patch, delay = 0) => {
-    const sections = { ...(c.data.sections || {}) };
-    sections[key] = { ...(sections[key] || {}), ...patch };
-    const data = { ...c.data, sections };
-    return store.update(c.id, { data, status: characterStatus(data) }, delay);
-  };
 
   // Rasgos clave: se vuelven a extraer del texto poco después de cada cambio.
   const traits = traitsPanel(c, () => characterSegments(c));
@@ -82,10 +77,10 @@ export async function characterPage(ctx) {
     contentEl.append(tabs(
       [{ key: 'questions', label: t('character.modeQuestions') }, { key: 'free', label: t('character.modeFree') }],
       mode,
-      async (m) => { dropEditor(); await setSection(key, { mode: m }); draw(); }));
+      async (m) => { dropEditor(); await setSection(c, key, { mode: m }); draw(); }));
 
     if (mode === 'free') {
-      contentEl.append(newEditor(sec.free || '', (html) => setSection(key, { free: html }, autosaveDelay())));
+      contentEl.append(newEditor(sec.free || '', (html) => setSection(c, key, { free: html }, autosaveDelay())));
       return;
     }
 
@@ -134,7 +129,7 @@ export async function characterPage(ctx) {
     if (!q) return;
     contentEl.append(
       h('p.question-text', q.text),
-      newEditor(answers[q.k] || '', (html) => setSection(key, { answers: { ...(section(key).answers || {}), [q.k]: html } }, autosaveDelay())));
+      newEditor(answers[q.k] || '', (html) => setSection(c, key, { answers: { ...(section(key).answers || {}), [q.k]: html } }, autosaveDelay())));
   };
 
   const draw = () => {
@@ -151,9 +146,9 @@ export async function characterPage(ctx) {
     const sec = section(tab);
     contentEl.append(h('div.section-content-head',
       h('div', h('h2', t('section.' + tab)), h('p.muted', t(`section.${tab}.hint`))),
-      statusPicker(sec.status || 0, async (s) => { await setSection(tab, { status: s }); drawNav(); })));
+      statusPicker(sec.status || 0, async (s) => { await setSection(c, tab, { status: s }); drawNav(); })));
     if (def.interview) drawInterview(tab, sec);
-    else contentEl.append(newEditor(sec.free || '', (html) => setSection(tab, { free: html }, autosaveDelay())));
+    else contentEl.append(newEditor(sec.free || '', (html) => setSection(c, tab, { free: html }, autosaveDelay())));
   };
 
   // Importar en esta ficha (papel, alias, fechas…; las secciones de un principal no se sustituyen).
@@ -164,7 +159,7 @@ export async function characterPage(ctx) {
     { label: t('character.toSecondary'), icon: 'users', onClick: async () => {
       if (!(await confirmDialog(t('character.confirmToSecondary')))) return;
       dropEditor();
-      await store.update(c.id, { body: joinTexts(c.body, composeBody(c)), data: { ...c.data, kind: 'secondary' } });
+      await toSecondary(c);
       refresh();
     } },
     { label: t('common.delete'), icon: 'trash', danger: true, onClick: async () => {

@@ -320,6 +320,9 @@ export function formatDateTime(str) {
   return /[T ]\d{2}:\d{2}/.test(str) ? fmtDateTime(d, 'long') : fmtDate(d, { dateStyle: 'long' });
 }
 
+/** Fecha en UTC con la forma en que se guardan («2026-11-21 10:30:00»); '' si no es una fecha. */
+export const stampOf = (date) => (Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 19).replace('T', ' '));
+
 export function formatTimestamp(utc) {
   if (!utc) return '';
   const d = new Date(utc.replace(' ', 'T') + 'Z');

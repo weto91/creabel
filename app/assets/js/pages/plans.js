@@ -8,10 +8,11 @@ import { api } from '../api.js';
 import { uid } from '../text.js';
 import { btn, chooseBtn, pageHeader, emptyState, menuButton, promptDialog, pickDialog, confirmDialog, notFound, titleInput, toast, errorText } from '../ui.js';
 import { displayName, entityHref, locationParent, locationDescendants, scenesReferencing } from '../model.js';
+import { linksIn, linksPatch } from '../links.js';
 import { pickItem, miniCard } from '../components.js';
 
 const planImage = (plan) => store.imagesOf(plan.id).filter((i) => /^image\//.test(i.mime || 'image/'))[0] || null;
-const pinsOf = (plan) => (Array.isArray(plan.data.pins) ? plan.data.pins : []).filter((p) => store.get(p.target));
+const pinsOf = (plan) => linksIn(plan, 'pins');
 
 /** Pestaña «Mapas» de Lugares: los planos del proyecto. */
 export function plansTab(body, pid) {
@@ -50,7 +51,7 @@ export async function planPage({ el, pid, params }) {
   const side = h('aside.plan-side');
   const backHref = `#/p/${pid}/locations?view=maps`;
 
-  const savePins = (pins) => store.patchData(plan.id, { pins });
+  const savePins = (pins) => store.patchData(plan.id, linksPatch(plan, 'pins', pins));
 
   const fileInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml,.svg', hidden: true });
   fileInput.addEventListener('change', async () => {
